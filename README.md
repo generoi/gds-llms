@@ -82,10 +82,10 @@ Finnish and Swedish ship in `resources/lang/` (text domain `gds-llms`); a site's
 After changing a string:
 
 ```bash
-npx wp-env run cli wp i18n make-pot wp-content/plugins/gds-llms wp-content/plugins/gds-llms/resources/lang/gds-llms.pot --domain=gds-llms --include=src
+pnpm exec wp-env run cli wp i18n make-pot wp-content/plugins/gds-llms wp-content/plugins/gds-llms/resources/lang/gds-llms.pot --domain=gds-llms --include=src
 # update the .po files, then
-npx wp-env run cli wp i18n make-mo wp-content/plugins/gds-llms/resources/lang
-npx wp-env run cli wp i18n make-php wp-content/plugins/gds-llms/resources/lang
+pnpm exec wp-env run cli wp i18n make-mo wp-content/plugins/gds-llms/resources/lang
+pnpm exec wp-env run cli wp i18n make-php wp-content/plugins/gds-llms/resources/lang
 ```
 
 ## Installation
@@ -107,9 +107,9 @@ Published on [Packagist](https://packagist.org/packages/generoi/gds-llms). Insta
 
 ```bash
 composer install
-npm install
-npm run env:start   # wp-env, needs Docker
-npm run test:php    # PHPUnit integration suite
+pnpm install
+pnpm run env:start  # wp-env, needs Docker
+pnpm run test:php   # PHPUnit integration suite
 composer lint
 composer stan
 ```
