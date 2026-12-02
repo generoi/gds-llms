@@ -74,7 +74,7 @@ class Converter
         }
 
         if ($jsonLd) {
-            $markdown .= "\n\n```json\n".implode("\n", $jsonLd)."\n```";
+            $markdown .= "\n\n```json\n".implode("\n", array_map(fn (mixed $data) => wp_json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $jsonLd))."\n```";
         }
 
         $markdown = trim($markdown);
