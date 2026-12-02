@@ -193,7 +193,7 @@ class Document
         // so table cells and lines split by <br> run together
         // ("AcmeMain Street 1"). A space before each break and
         // block-level closing tag keeps them apart.
-        $space = fn (string $html) => Format::replace('#(?=<br\b|</(?:p|div|li|dt|dd|td|th|tr|h[1-6]|figcaption|blockquote)>)#i', ' ', $html);
+        $space = fn (string $html) => Format::replace('#(?=<br\b|</(?:p|div|li|dt|dd|td|th|tr|h[1-6]|figcaption|blockquote)>)#i', ' ', self::withoutOwnHeading($html, $post));
         add_filter('the_content', $space, PHP_INT_MAX);
 
         try {
@@ -201,6 +201,24 @@ class Document
         } finally {
             remove_filter('the_content', $space, PHP_INT_MAX);
         }
+    }
+
+    /**
+     * The content without the heading it opens with, when that is the page's
+     * own -- an H1, or its title repeated: a description is read next to the
+     * title already.
+     */
+    protected static function withoutOwnHeading(string $html, WP_Post $post): string
+    {
+        // Only wrappers, comments and images may come before it.
+        if (! preg_match('#^(?:\s|<!--.*?-->|<(?!h[1-6]\b)[^>]*>)*+(<h([1-6])\b[^>]*>(.*?)</h\2>)#is', $html, $match, PREG_OFFSET_CAPTURE)) {
+            return $html;
+        }
+
+        $isOwn = $match[2][0] === '1'
+            || mb_strtolower(Format::text($match[3][0])) === mb_strtolower(Format::text(get_the_title($post)));
+
+        return $isOwn ? substr_replace($html, '', $match[1][1], strlen($match[1][0])) : $html;
     }
 
     /**
@@ -362,13 +380,15 @@ class Document
 
     protected function summary(): string
     {
-        $frontPage = (int) get_option('page_on_front');
+        $frontPage = get_option('show_on_front') === 'page' ? (int) get_option('page_on_front') : 0;
 
         if ($frontPage > 0) {
             $this->posts[] = $frontPage;
+            $summary = self::description($frontPage, false);
+        } else {
+            // A front page of latest posts is described in Yoast's settings.
+            $summary = Format::truncate(Format::text(Yoast::head()['description'] ?? ''));
         }
-
-        $summary = $frontPage > 0 ? self::description($frontPage, false) : '';
 
         return $summary ?: $this->tagline();
     }

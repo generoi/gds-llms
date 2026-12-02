@@ -14,6 +14,12 @@ class Format
     public const MAX_DESCRIPTION = 160;
 
     /**
+     * An abbreviation at the end of a string, whose full stop ends no sentence:
+     * common Finnish, Swedish and English ones, initials and dotted forms.
+     */
+    protected const TRAILING_ABBREVIATION = '/(?<![\p{L}\p{N}.])(?:puh|esim|ks|mm|nk|ns|klo|nro|os|tel|st|t\.ex|bl\.a|ca|dr|mr|mrs|ms|nr|vs|approx|e\.g|i\.e|\p{L}(?:\.\p{L})*)\.$/iu';
+
+    /**
      * @param  string[]  $lines
      */
     public static function section(string $heading, array $lines): string
@@ -105,12 +111,20 @@ class Format
         $cut = mb_substr($value, 0, $length);
         $sentence = mb_strrpos($cut, '. ');
 
-        if ($sentence !== false && $sentence > (int) ($length * 0.6)) {
-            return mb_substr($cut, 0, $sentence + 1);
+        while ($sentence !== false && $sentence > (int) ($length * 0.6)) {
+            $candidate = mb_substr($cut, 0, $sentence + 1);
+
+            if (! preg_match(self::TRAILING_ABBREVIATION, $candidate)) {
+                return $candidate;
+            }
+
+            $sentence = mb_strrpos(mb_substr($cut, 0, $sentence), '. ');
         }
 
         $lastSpace = mb_strrpos($cut, ' ');
+        $words = $lastSpace ? mb_substr($cut, 0, $lastSpace) : $cut;
+        $words = self::replace(self::TRAILING_ABBREVIATION, '', $words);
 
-        return rtrim($lastSpace ? mb_substr($cut, 0, $lastSpace) : $cut, ' ,.;:-').'…';
+        return rtrim($words, ' ,.;:-').'…';
     }
 }
