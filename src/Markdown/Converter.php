@@ -10,6 +10,7 @@ use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Markdown\Converters\DivConverter;
 use GeneroWP\Llms\Markdown\Converters\EmphasisConverter;
 use GeneroWP\Llms\Markdown\Converters\LinkConverter;
+use GeneroWP\Llms\Markdown\Converters\ListBlockConverter;
 use League\HTMLToMarkdown\Converter\TableConverter;
 use League\HTMLToMarkdown\HtmlConverter;
 use WP_Http;
@@ -170,6 +171,7 @@ class Converter
         $environment->addConverter(new DivConverter);
         $environment->addConverter(new LinkConverter);
         $environment->addConverter(new EmphasisConverter);
+        $environment->addConverter(new ListBlockConverter);
 
         // The converter throws on a fragment that is only a comment and leaks
         // its own XML prologue for one that is only a script; the <main> or
