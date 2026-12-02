@@ -7,6 +7,7 @@ use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\LlmsTxt\Document;
+use GeneroWP\Llms\Post;
 use WP_Post;
 use WP_Query;
 use WP_Term;
@@ -42,17 +43,13 @@ class ArchiveSource implements Source
         $pages = (int) $this->query->max_num_pages;
 
         // The title goes in <title>: the converter makes it the H1 unless the
-        // introduction already has one.
+        // introduction starts with one.
         $main = $intro.($page === 1 ? $this->children() : '');
-        $main .= '<p>'.esc_html(Format::resultCount((int) $this->query->found_posts, $page, $pages)).'</p>';
-        $main .= $this->list(array_map(fn (WP_Post $post) => $this->item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
 
-        // The pages' own markdown, where a reader paging through is going.
-        if ($pages > 1) {
-            $main .= '<p><strong>'.esc_html__('Pages').'</strong></p>'.$this->list(array_map(
-                fn (int $n) => sprintf('<a href="%s">%d</a>', esc_url(Endpoint::url(get_pagenum_link($n)) ?: get_pagenum_link($n)), $n),
-                range(1, $pages),
-            ));
+        // A posts page whose content lists the posts itself, with a Query Loop
+        // say, is the listing already, and pages through it its own way.
+        if (! (get_queried_object() instanceof WP_Post && PageListing::linksAny($intro, $this->query->posts))) {
+            $main .= $this->results($page, $pages);
         }
 
         return sprintf(
@@ -63,6 +60,34 @@ class ArchiveSource implements Source
             Polylang::alternateLinks(),
             $main
         );
+    }
+
+    /**
+     * The result count, this page's posts and the other pages.
+     */
+    protected function results(int $page, int $pages): string
+    {
+        $html = '<p>'.esc_html(Format::resultCount((int) $this->query->found_posts, $page, $pages)).'</p>';
+        $html .= $this->list(array_map(fn (WP_Post $post) => $this->item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
+
+        // The neighbouring pages' own markdown, where a reader paging through
+        // is going: the count above says which page of how many this is.
+        $links = [];
+        if ($page > 1) {
+            $links[] = $this->pageLink($page - 1, __('&laquo; Previous Page'));
+        }
+        if ($page < $pages) {
+            $links[] = $this->pageLink($page + 1, __('Next Page &raquo;'));
+        }
+
+        return $html.$this->list($links);
+    }
+
+    protected function pageLink(int $page, string $label): string
+    {
+        $url = get_pagenum_link($page, false);
+
+        return sprintf('<a href="%s">%s</a>', esc_url(Endpoint::url($url) ?: $url), esc_html($label));
     }
 
     /**
@@ -77,7 +102,7 @@ class ArchiveSource implements Source
         $object = get_queried_object();
 
         if ($object instanceof WP_Post) {
-            return [get_the_title($object), (string) apply_filters('the_content', $object->post_content)];
+            return [get_the_title($object), Post::with($object, fn () => (string) apply_filters('the_content', $object->post_content))];
         }
 
         return is_home()
@@ -117,6 +142,10 @@ class ArchiveSource implements Source
     protected function item(WP_Post $post): string
     {
         $item = sprintf('<a href="%s">%s</a>', esc_url((string) get_permalink($post)), esc_html(get_the_title($post)));
+
+        if (Post::isDated($post)) {
+            $item .= ' ('.esc_html((string) get_the_date('Y-m-d', $post)).')';
+        }
 
         if ($price = WooCommerce::priceText($post)) {
             $item .= ' — '.esc_html($price);

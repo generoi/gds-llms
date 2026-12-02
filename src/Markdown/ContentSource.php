@@ -8,6 +8,7 @@ use GeneroWP\Llms\Integrations\FacetWP;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
+use GeneroWP\Llms\Post;
 use WP_Post;
 
 /**
@@ -40,7 +41,11 @@ class ContentSource implements Source
 
     protected function render(): string
     {
-        setup_postdata($this->post);
+        return Post::with($this->post, fn () => $this->document());
+    }
+
+    protected function document(): string
+    {
         $content = (string) apply_filters('the_content', get_the_content(null, false, $this->post));
 
         /**
@@ -92,6 +97,7 @@ class ContentSource implements Source
         if ($image !== '') {
             $head .= sprintf('<meta property="og:image" content="%s">', esc_url($image));
         }
+        $head .= $this->articleMeta();
         $head .= Polylang::alternateLinks();
         $head .= WooCommerce::productMeta($post);
         if ($schema) {
@@ -99,6 +105,45 @@ class ContentSource implements Source
         }
 
         return $head;
+    }
+
+    /**
+     * An article's date, byline and terms, which the theme's template prints
+     * around the content: the frontmatter's where no schema Article says them.
+     */
+    protected function articleMeta(): string
+    {
+        $post = $this->post;
+
+        if (! Post::isDated($post)) {
+            return '';
+        }
+
+        $meta = sprintf('<meta property="article:published_time" content="%s">', esc_attr((string) get_post_time('c', true, $post)));
+        $names = [];
+
+        if (post_type_supports($post->post_type, 'author')) {
+            $names['author'] = [get_the_author_meta('display_name', (int) $post->post_author)];
+        }
+        foreach (['category' => 'category', 'tag' => 'post_tag'] as $name => $taxonomy) {
+            $terms = get_the_terms($post, $taxonomy);
+
+            foreach (is_array($terms) ? $terms : [] as $term) {
+                // "Uncategorized" is the absence of a category.
+                if ($term->slug !== 'uncategorized') {
+                    $names[$name][] = $term->name;
+                }
+            }
+        }
+
+        foreach ($names as $name => $values) {
+            foreach ($values as $value) {
+                // Term names are stored with their entities.
+                $meta .= sprintf('<meta name="gds-llms:%s" content="%s">', $name, esc_attr(Format::text($value)));
+            }
+        }
+
+        return $meta;
     }
 
     /**

@@ -50,7 +50,8 @@ class Converter
     /**
      * Convert a whole page: its `<main>` (or `role="main"`), else its `<body>`,
      * between the page's frontmatter and its JSON-LD. The page's `<title>`
-     * becomes the H1 when the main content has none.
+     * becomes the H1 unless the main content starts with one, or has one that
+     * matches it.
      */
     public function page(string $html): string
     {
@@ -65,21 +66,51 @@ class Converter
         // Read before clean() drops every script.
         $frontmatter = new Frontmatter($this->doc, $this->base);
         $yaml = $frontmatter->yaml();
-        $jsonLd = $frontmatter->jsonLd();
+        /**
+         * The JSON-LD appended to the markdown in a fenced `json` block.
+         * Return false to leave it out, or only the blocks or parts to keep.
+         *
+         * @param  array<mixed>|false  $blocks  the page's JSON-LD blocks, decoded and trimmed
+         * @param  string  $url  the page's URL
+         */
+        $jsonLd = (array) (apply_filters('gds/llms/markdown_json_ld', JsonLd::trim($frontmatter->jsonLd()), $this->base) ?: []);
 
         $markdown = $this->toMarkdown($this->clean($main));
 
-        if (! preg_match('/^# /m', $markdown) && ($title = $this->doc->querySelector('title'))) {
-            $markdown = trim('# '.Format::text($title->textContent)."\n\n".$markdown);
+        // An H1 further down, a promotion's say, does not title the page unless
+        // it says what the `<title>` does, under a kicker for instance.
+        if (! str_starts_with($markdown, '# ') && ($title = $this->doc->querySelector('title'))) {
+            $title = Format::text($title->textContent);
+
+            if (! $this->hasHeadingFor($main, $title)) {
+                $markdown = trim('# '.$title."\n\n".$markdown);
+            }
         }
 
         if ($jsonLd) {
-            $markdown .= "\n\n```json\n".implode("\n", $jsonLd)."\n```";
+            $markdown .= "\n\n```json\n".implode("\n", array_map(fn (mixed $data) => wp_json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $jsonLd))."\n```";
         }
 
         $markdown = trim($markdown);
 
         return ($yaml ? $yaml."\n" : '').($markdown === '' ? '' : $markdown."\n");
+    }
+
+    /**
+     * Whether an H1 is the page's title, alone or before a separator and the
+     * site's name.
+     */
+    protected function hasHeadingFor(Element $main, string $title): bool
+    {
+        foreach ($main->querySelectorAll('h1') as $heading) {
+            $text = Format::text($heading->textContent);
+
+            if ($text !== '' && preg_match('/^'.preg_quote($text, '/').'(\s+[-–—|·•»]\s|$)/iu', $title)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function clean(Element $main): string
@@ -102,6 +133,7 @@ class Converter
         $this->describeForms($main);
         Html::remove($main, 'input, select, textarea');
         $this->replaceIframes($main);
+        $this->describeFigures($main);
         $this->cleanImages($main);
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
@@ -298,16 +330,72 @@ class Converter
     }
 
     /**
+     * A figure is a block, and its caption a line of its own, in italics so it
+     * reads as a caption: left inline, a gallery's captions run together into
+     * one paragraph. A caption also names the only image of a figure that has
+     * no alt, and one repeating the alt is said once.
+     */
+    protected function describeFigures(Element $main): void
+    {
+        foreach ($main->querySelectorAll('figcaption') as $caption) {
+            $text = Format::text($caption->textContent);
+            $figure = $caption->closest('figure');
+            $images = [];
+            foreach ($figure?->querySelectorAll('img') ?? [] as $img) {
+                if ($img->closest('figure') === $figure && $this->imageSource($img) !== '') {
+                    $images[] = $img;
+                }
+            }
+
+            if (count($images) === 1 && Format::text($images[0]->getAttribute('alt')) === '') {
+                $images[0]->setAttribute('alt', $text);
+            }
+
+            $said = array_map(fn (Element $img) => Format::text($img->getAttribute('alt')), $images);
+
+            // A caption's link is more than the alt can carry.
+            if ($text === '' || (in_array($text, $said, true) && ! $caption->querySelector('a[href]'))) {
+                $caption->remove();
+
+                continue;
+            }
+
+            $line = $this->doc->createElement('div');
+            if ($caption->querySelector(self::BLOCKS)) {
+                $line->append(...iterator_to_array($caption->childNodes));
+            } else {
+                $em = $this->doc->createElement('em');
+                $em->append(...iterator_to_array($caption->childNodes));
+                $line->append($em);
+            }
+            $caption->replaceWith($line);
+        }
+
+        foreach ($main->querySelectorAll('figure') as $figure) {
+            $block = $this->doc->createElement('div');
+            $block->append(...iterator_to_array($figure->childNodes));
+            $figure->replaceWith($block);
+        }
+    }
+
+    /**
+     * An image's address; lazy loaders keep the real one in `data-src`.
+     */
+    protected function imageSource(Element $img): string
+    {
+        $src = (string) $img->getAttribute('src');
+
+        return $src === '' || str_starts_with($src, 'data:') ? (string) $img->getAttribute('data-src') : $src;
+    }
+
+    /**
      * `alt=""` marks an image decorative; one without alt has no name to
-     * announce either. Lazy loaders keep the real address in `data-src`.
+     * announce either.
      */
     protected function cleanImages(Element $main): void
     {
         foreach ($main->querySelectorAll('img') as $img) {
-            $src = (string) $img->getAttribute('src');
-            if ($src === '' || str_starts_with($src, 'data:')) {
-                $src = (string) $img->getAttribute('data-src');
-            }
+            $src = $this->imageSource($img);
 
             if (Format::text($img->getAttribute('alt')) === '' || $src === '') {
                 $img->remove();

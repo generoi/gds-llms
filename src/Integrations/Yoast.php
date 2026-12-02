@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Integrations;
 
 use WP_Post;
+use WP_Term;
 
 class Yoast
 {
@@ -36,14 +37,36 @@ class Yoast
     }
 
     /**
-     * What Yoast would print in a post's `<head>`, or null without Yoast:
-     * title, description, first Open Graph image and schema graph.
+     * Whether a post or term is set to noindex, on itself or by the default
+     * for its type or taxonomy.
+     */
+    public static function isNoindex(WP_Post|WP_Term $object): bool
+    {
+        if (! self::isActive()) {
+            return false;
+        }
+
+        $meta = $object instanceof WP_Post
+            ? YoastSEO()->meta->for_post($object->ID)
+            : YoastSEO()->meta->for_term($object->term_id);
+
+        return $meta && ($meta->robots['index'] ?? '') === 'noindex';
+    }
+
+    /**
+     * What Yoast would print in a post's `<head>`, or without a post in the
+     * home page's, or null without Yoast: title, description, first Open Graph
+     * image and schema graph.
      *
      * @return array{title: string, description: string, image: string, schema: array<mixed>}|null
      */
-    public static function head(WP_Post $post): ?array
+    public static function head(?WP_Post $post = null): ?array
     {
-        $meta = self::isActive() ? YoastSEO()->meta->for_post($post->ID) : false;
+        $meta = false;
+
+        if (self::isActive()) {
+            $meta = $post ? YoastSEO()->meta->for_post($post->ID) : YoastSEO()->meta->for_home_page();
+        }
 
         if (! $meta) {
             return null;

@@ -4,6 +4,7 @@ namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use WP_Term;
 
 /**
@@ -75,7 +76,7 @@ class Catalogue
                 'heading' => $this->label($taxonomy),
                 'lines' => array_map(
                     fn (WP_Term $term) => Format::linkLine($term->name, $this->termLink($term)),
-                    $this->topLevelTerms($taxonomy, $language),
+                    array_filter($this->topLevelTerms($taxonomy, $language), fn (WP_Term $term) => ! Markdown::isNoindex($term)),
                 ),
             ];
         }
@@ -95,7 +96,13 @@ class Catalogue
 
         foreach ($this->taxonomies() as $taxonomy) {
             if ($page = $this->landingPage($taxonomy)) {
+                // Recorded either way: lifting its noindex changes the document.
                 $this->posts[] = $page->ID;
+
+                if (Markdown::isNoindex($page)) {
+                    continue;
+                }
+
                 $links[] = sprintf('[%s](%s)', Format::linkLabel($page->post_title), Format::linkUrl((string) get_permalink($page)));
                 $types = array_merge($types, (array) get_taxonomy($taxonomy)->object_type);
             }

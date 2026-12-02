@@ -5,9 +5,12 @@ namespace GeneroWP\Llms\Markdown;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\FacetWP;
+use GeneroWP\Llms\Integrations\RankMath;
 use GeneroWP\Llms\Integrations\WooCommerce;
+use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
 use WP_Post;
+use WP_Term;
 
 /**
  * A markdown version of every page, at the page URL followed by `md/`:
@@ -173,7 +176,18 @@ class Endpoint
      */
     public function alternateUrl(): string
     {
-        return $this->isAvailable() ? self::url($this->pageUrl()) : '';
+        // A page kept out of search is not advertised, though its markdown
+        // answers when asked for.
+        return $this->isAvailable() && ! self::isNoindex(get_queried_object()) ? self::url($this->pageUrl()) : '';
+    }
+
+    /**
+     * Whether Yoast or Rank Math sets a post or term to noindex.
+     */
+    public static function isNoindex(mixed $object): bool
+    {
+        return ($object instanceof WP_Post || $object instanceof WP_Term)
+            && (Yoast::isNoindex($object) || RankMath::isNoindex($object));
     }
 
     /**
@@ -220,6 +234,17 @@ class Endpoint
 
         // A post whose permalink is a file (see isHtmlPath()).
         if (is_singular() && $object instanceof WP_Post && self::url(get_permalink($object)) === '') {
+            $available = false;
+        }
+
+        /**
+         * Whether a post or term archive set to noindex still has markdown at
+         * its `md/` URL. It is never advertised either way.
+         *
+         * @param  bool  $serve
+         * @param  WP_Post|WP_Term  $object  the queried object
+         */
+        if (self::isNoindex($object) && ! apply_filters('gds/llms/markdown_noindex', true, $object)) {
             $available = false;
         }
 

@@ -27,6 +27,7 @@ class Frontmatter
     {
         $offer = $this->offer();
         $cart = $this->cartOptions();
+        $article = $this->article();
         $fields = [
             'title' => $this->meta('og:title') ?: Format::text($this->doc->querySelector('title')?->textContent),
             'description' => $this->meta('description') ?: $this->meta('og:description'),
@@ -35,7 +36,13 @@ class Frontmatter
             'url' => $this->doc->querySelector('link[rel="canonical"]')?->getAttribute('href') ?: $this->base,
             'language' => $language = Format::text($this->doc->documentElement?->getAttribute('lang')),
             'translations' => $this->translations($language),
+            'breadcrumb' => $this->breadcrumb(),
+            'published' => $article['published'] ?: $this->meta('article:published_time'),
             'modified' => $this->meta('article:modified_time'),
+            'author' => $article['author'] ?: $this->metas('gds-llms:author'),
+            'categories' => $article['categories'] ?: $this->metas('gds-llms:category'),
+            'tags' => $article['tags'] ?: $this->metas('gds-llms:tag'),
+            'paywalled' => $article['paywalled'],
             // Open Graph's product tags, else the page's schema.org Offer.
             'price' => $this->meta('product:price:amount') ?: $offer['price'],
             'currency' => $this->meta('product:price:currency') ?: $offer['priceCurrency'],
@@ -46,6 +53,15 @@ class Frontmatter
             'max_quantity' => array_keys($cart) === [''] ? (int) ($cart['']['max_quantity'] ?? 0) : 0,
         ];
 
+        /**
+         * The frontmatter's fields, in order; empty ones are left out.
+         *
+         * @param  array<string, mixed>  $fields
+         * @param  HTMLDocument  $doc  the page the fields were read from
+         * @param  string  $url  the page's URL
+         */
+        $fields = (array) apply_filters('gds/llms/frontmatter', $fields, $this->doc, $this->base);
+
         $lines = [];
         foreach (array_filter($fields) as $name => $value) {
             $lines[] = $name.': '.wp_json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -55,9 +71,9 @@ class Frontmatter
     }
 
     /**
-     * Every JSON-LD block on the page, re-encoded on one line each.
+     * Every JSON-LD block on the page, decoded.
      *
-     * @return string[]
+     * @return array<mixed>
      */
     public function jsonLd(): array
     {
@@ -65,11 +81,94 @@ class Frontmatter
         foreach ($this->doc->querySelectorAll('script[type="application/ld+json"]') as $script) {
             $data = json_decode(trim($script->textContent), true);
             if ($data !== null) {
-                $blocks[] = (string) wp_json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $blocks[] = $data;
             }
         }
 
         return $blocks;
+    }
+
+    /**
+     * The trail from the front page to this one, from the page's schema.org
+     * BreadcrumbList.
+     *
+     * @return array<array{name: string, url?: string}>
+     */
+    protected function breadcrumb(): array
+    {
+        /**
+         * The frontmatter's `breadcrumb`. Return `[]` to leave it out.
+         *
+         * @param  array<array{name: string, url?: string}>  $crumbs
+         * @param  string  $url  the page's URL
+         */
+        return (array) apply_filters('gds/llms/breadcrumb', JsonLd::breadcrumb($this->jsonLd()), $this->base);
+    }
+
+    /**
+     * What the page's schema.org Article says of it, as Yoast and most themes
+     * describe an article.
+     *
+     * @return array{published: string, author: string[], categories: string[], tags: string[], paywalled: bool}
+     */
+    protected function article(): array
+    {
+        $nodes = JsonLd::nodes($this->jsonLd());
+
+        foreach ($nodes as $node) {
+            if (! preg_grep('/(Article|BlogPosting)$/', array_filter((array) ($node['@type'] ?? []), 'is_string'))) {
+                continue;
+            }
+
+            $keywords = $node['keywords'] ?? [];
+
+            return [
+                'published' => is_string($node['datePublished'] ?? null) ? $node['datePublished'] : '',
+                'author' => $this->names($node['author'] ?? [], $nodes),
+                'categories' => $this->strings($node['articleSection'] ?? []),
+                'tags' => $this->strings(is_string($keywords) ? explode(',', $keywords) : $keywords),
+                'paywalled' => in_array($node['isAccessibleForFree'] ?? true, [false, 'False', 'false'], true),
+            ];
+        }
+
+        return ['published' => '', 'author' => [], 'categories' => [], 'tags' => [], 'paywalled' => false];
+    }
+
+    /**
+     * The names of an `author`: one or several, each named there or in the
+     * node its `@id` points to.
+     *
+     * @param  array<array<mixed>>  $nodes
+     * @return string[]
+     */
+    protected function names(mixed $author, array $nodes): array
+    {
+        $names = [];
+        foreach (is_array($author) && array_is_list($author) ? $author : [$author] as $person) {
+            if (is_array($person) && empty($person['name']) && isset($person['@id'])) {
+                foreach ($nodes as $node) {
+                    if (($node['@id'] ?? null) === $person['@id'] && ! empty($node['name'])) {
+                        $person = $node;
+                        break;
+                    }
+                }
+            }
+
+            $names[] = is_array($person) ? ($person['name'] ?? '') : $person;
+        }
+
+        return $this->strings($names);
+    }
+
+    /**
+     * @return string[]
+     */
+    protected function strings(mixed $values): array
+    {
+        return array_values(array_filter(array_map(
+            fn (mixed $value) => is_string($value) ? Format::text($value) : '',
+            (array) $values,
+        )));
     }
 
     /**
