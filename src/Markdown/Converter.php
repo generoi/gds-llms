@@ -50,7 +50,8 @@ class Converter
     /**
      * Convert a whole page: its `<main>` (or `role="main"`), else its `<body>`,
      * between the page's frontmatter and its JSON-LD. The page's `<title>`
-     * becomes the H1 unless the main content starts with one.
+     * becomes the H1 unless the main content starts with one, or has one that
+     * matches it.
      */
     public function page(string $html): string
     {
@@ -76,9 +77,14 @@ class Converter
 
         $markdown = $this->toMarkdown($this->clean($main));
 
-        // An H1 further down, a promotion's say, does not title the page.
+        // An H1 further down, a promotion's say, does not title the page unless
+        // it says what the `<title>` does, under a kicker for instance.
         if (! str_starts_with($markdown, '# ') && ($title = $this->doc->querySelector('title'))) {
-            $markdown = trim('# '.Format::text($title->textContent)."\n\n".$markdown);
+            $title = Format::text($title->textContent);
+
+            if (! $this->hasHeadingFor($main, $title)) {
+                $markdown = trim('# '.$title."\n\n".$markdown);
+            }
         }
 
         if ($jsonLd) {
@@ -88,6 +94,23 @@ class Converter
         $markdown = trim($markdown);
 
         return ($yaml ? $yaml."\n" : '').($markdown === '' ? '' : $markdown."\n");
+    }
+
+    /**
+     * Whether an H1 is the page's title, alone or before a separator and the
+     * site's name.
+     */
+    protected function hasHeadingFor(Element $main, string $title): bool
+    {
+        foreach ($main->querySelectorAll('h1') as $heading) {
+            $text = Format::text($heading->textContent);
+
+            if ($text !== '' && preg_match('/^'.preg_quote($text, '/').'(\s+[-–—|·•»]\s|$)/iu', $title)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function clean(Element $main): string
