@@ -35,6 +35,23 @@ class ArticleFrontmatterTest extends WP_UnitTestCase
         ]), $markdown);
     }
 
+    public function test_a_paywall_on_the_webpage_marks_it_paywalled(): void
+    {
+        $graph = wp_json_encode(['@graph' => [
+            ['@type' => 'Article', 'headline' => 'T'],
+            ['@type' => 'WebPage', '@id' => 'https://example.com/a/', 'isAccessibleForFree' => false],
+        ]]);
+        $free = wp_json_encode(['@graph' => [
+            ['@type' => 'WebPage', '@id' => 'https://example.com/b/'],
+        ]]);
+
+        $markdown = (new Converter('https://example.com/a/'))->page('<html><head><title>T</title><script type="application/ld+json">'.$graph.'</script></head><body><main><p>Body</p></main></body></html>');
+        $other = (new Converter('https://example.com/b/'))->page('<html><head><title>T</title><script type="application/ld+json">'.$free.'</script></head><body><main><p>Body</p></main></body></html>');
+
+        $this->assertStringContainsString('paywalled: true', $markdown);
+        $this->assertStringNotContainsString('paywalled', $other);
+    }
+
     public function test_without_a_schema_article_the_facts_come_from_wordpress(): void
     {
         $this->set_permalink_structure('/%postname%/');

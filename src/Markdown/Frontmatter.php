@@ -42,7 +42,7 @@ class Frontmatter
             'author' => $article['author'] ?: $this->metas('gds-llms:author'),
             'categories' => $article['categories'] ?: $this->metas('gds-llms:category'),
             'tags' => $article['tags'] ?: $this->metas('gds-llms:tag'),
-            'paywalled' => $article['paywalled'],
+            'paywalled' => $article['paywalled'] || $this->pagePaywalled(),
             // Open Graph's product tags, else the page's schema.org Offer.
             'price' => $this->meta('product:price:amount') ?: $offer['price'],
             'currency' => $this->meta('product:price:currency') ?: $offer['priceCurrency'],
@@ -132,6 +132,23 @@ class Frontmatter
         }
 
         return ['published' => '', 'author' => [], 'categories' => [], 'tags' => [], 'paywalled' => false];
+    }
+
+    /**
+     * Whether the page's schema.org WebPage (or ItemPage etc.) says it is not
+     * free: a paywall may mark the page rather than the Article, and the
+     * WebPage node itself is trimmed from the markdown's JSON-LD.
+     */
+    protected function pagePaywalled(): bool
+    {
+        foreach (JsonLd::nodes($this->jsonLd()) as $node) {
+            if (preg_grep('/Page$/', array_filter((array) ($node['@type'] ?? []), 'is_string'))
+                && in_array($node['isAccessibleForFree'] ?? true, [false, 'False', 'false'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
