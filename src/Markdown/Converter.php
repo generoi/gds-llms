@@ -94,6 +94,7 @@ class Converter
         do_action('gds/llms/markdown_dom', $main);
 
         Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"]');
+        $this->joinHeadingLines($main);
         $this->labelTabPanels($main);
         $this->replaceDisclosureButtons($main);
         Html::remove($main, 'button');
@@ -107,6 +108,20 @@ class Converter
         $this->keepCellLineBreaks($main);
 
         return $this->doc->saveHtml($main);
+    }
+
+    /**
+     * A markdown heading is one line, and a `<br>` in one only wraps it on
+     * screen: kept as a newline, the rest of the name falls out of the heading.
+     */
+    protected function joinHeadingLines(Element $main): void
+    {
+        foreach ($main->querySelectorAll('h1 br, h2 br, h3 br, h4 br, h5 br, h6 br') as $br) {
+            // A selector list returns an element once per part it matches (a heading in a heading's div).
+            if ($br->parentNode) {
+                $br->replaceWith(' ');
+            }
+        }
     }
 
     /**
