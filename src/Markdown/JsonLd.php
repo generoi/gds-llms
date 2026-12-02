@@ -54,6 +54,15 @@ class JsonLd
                 }
             }
 
+            /**
+             * The nodes of one JSON-LD block, after the default trim. Return
+             * the ones to keep, such as without the Recipe a page's markdown
+             * already spells out.
+             *
+             * @param  array<mixed>  $nodes
+             */
+            $nodes = array_values((array) apply_filters('gds/llms/json_ld_nodes', $nodes));
+
             if (! $nodes) {
                 continue;
             }

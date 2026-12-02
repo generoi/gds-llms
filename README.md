@@ -42,6 +42,7 @@ Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carouse
 | `gds/llms/markdown_dom` (action) | -- | The page's main content as a `Dom\Element`, before conversion: remove markup hidden by CSS alone, or turn a custom element into the element it stands for. The Gravity Forms, WooCommerce and genero-cmp integrations use it. |
 | `gds/llms/frontmatter` | the page's fields | Add, change or drop frontmatter fields. Gets the page as a `Dom\HTMLDocument` and its URL. |
 | `gds/llms/json_ld_dropped_types` | `WebSite`, `SearchAction`, `ImageObject`, `WebPage`, `BreadcrumbList` | The schema.org types left out of a page's JSON-LD. Return `[]` to keep them all. |
+| `gds/llms/json_ld_nodes` | one block's nodes, after the trim above | Return the nodes to keep, e.g. drop `Recipe` nodes by `@type` where the markdown already has the recipe. |
 | `gds/llms/breadcrumb` | the BreadcrumbList's `name` and `url` per crumb | Change the frontmatter's `breadcrumb`, or return `[]` to leave it out. Gets the page's URL. |
 | `gds/llms_txt/organization` | the Organization in Yoast's home page schema | The Organization printed once in llms.txt and left out of pages. Return `[]` to print none and leave the pages' as they are. |
 | `gds/llms/markdown_json_ld` | the page's JSON-LD blocks, decoded and trimmed | The JSON-LD appended to the markdown. Return `false` to leave it out (`add_filter('gds/llms/markdown_json_ld', '__return_false')`), or only the blocks or nodes to keep. Gets the page's URL. |

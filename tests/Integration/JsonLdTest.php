@@ -89,6 +89,21 @@ class JsonLdTest extends WP_UnitTestCase
         $this->assertStringEndsWith("Body\n", $this->page(['@context' => 'https://schema.org', '@graph' => [['@type' => 'WebPage'], ['@type' => 'WebSite']]]));
     }
 
+    public function test_a_site_drops_nodes_by_type(): void
+    {
+        add_filter('gds/llms/json_ld_nodes', fn (array $nodes) => array_filter(
+            $nodes,
+            fn (array $node) => ! in_array('Recipe', (array) ($node['@type'] ?? []), true),
+        ));
+
+        $markdown = $this->page($this->graph());
+
+        $this->assertStringNotContainsString('"@type":"Recipe"', $markdown);
+        $this->assertStringContainsString('"@graph":[{"@type":"Organization"', $markdown);
+        $this->assertStringContainsString('"@type":["WebPage","FAQPage"]', $markdown);
+        $this->assertStringEndsWith("Body\n", $this->page(['@context' => 'https://schema.org', '@type' => 'Recipe', 'name' => 'Soup']));
+    }
+
     public function test_each_part_has_a_filter(): void
     {
         $GLOBALS['yoast_home_schema'] = ['@graph' => [self::ORGANIZATION]];
