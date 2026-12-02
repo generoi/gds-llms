@@ -8,6 +8,8 @@ use GeneroWP\Llms\Integrations\RankMath;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use GeneroWP\Llms\Post;
+use WP_Post;
 
 /**
  * What llms.txt says.
@@ -174,14 +176,19 @@ class Document
             return Format::truncate(Format::text($description));
         }
 
-        if (has_excerpt($postId)) {
-            return Format::truncate(Format::text(get_the_excerpt($postId)));
-        }
+        $post = get_post($postId);
 
-        if (! $generated) {
+        if (! $post || (! $generated && ! has_excerpt($post))) {
             return '';
         }
 
+        return Post::with($post, fn () => has_excerpt($post)
+            ? Format::truncate(Format::text(get_the_excerpt($post)))
+            : self::generatedDescription($post));
+    }
+
+    protected static function generatedDescription(WP_Post $post): string
+    {
         // WordPress strips the rendered content's tags without leaving a space,
         // so table cells and lines split by <br> run together
         // ("AcmeMain Street 1"). A space before each break and
@@ -190,7 +197,7 @@ class Document
         add_filter('the_content', $space, PHP_INT_MAX);
 
         try {
-            return Format::truncate(Format::text(get_the_excerpt($postId)));
+            return Format::truncate(Format::text(get_the_excerpt($post)));
         } finally {
             remove_filter('the_content', $space, PHP_INT_MAX);
         }

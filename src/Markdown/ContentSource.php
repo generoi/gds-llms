@@ -8,6 +8,7 @@ use GeneroWP\Llms\Integrations\FacetWP;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
+use GeneroWP\Llms\Post;
 use WP_Post;
 
 /**
@@ -40,7 +41,11 @@ class ContentSource implements Source
 
     protected function render(): string
     {
-        setup_postdata($this->post);
+        return Post::with($this->post, fn () => $this->document());
+    }
+
+    protected function document(): string
+    {
         $content = (string) apply_filters('the_content', get_the_content(null, false, $this->post));
 
         /**

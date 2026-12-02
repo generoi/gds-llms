@@ -7,6 +7,7 @@ use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\LlmsTxt\Document;
+use GeneroWP\Llms\Post;
 use WP_Post;
 use WP_Query;
 use WP_Term;
@@ -77,7 +78,7 @@ class ArchiveSource implements Source
         $object = get_queried_object();
 
         if ($object instanceof WP_Post) {
-            return [get_the_title($object), (string) apply_filters('the_content', $object->post_content)];
+            return [get_the_title($object), Post::with($object, fn () => (string) apply_filters('the_content', $object->post_content))];
         }
 
         return is_home()
