@@ -407,6 +407,19 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('## [Calibration day](https://youtube.com/watch?v=1)', $markdown);
     }
 
+    public function test_a_line_break_does_not_split_a_heading(): void
+    {
+        $markdown = $this->convert(
+            '<h2 class="wp-block-heading">Tilaa uutiskirje <br>kuukausittain</h2>'
+            ."<h3>First<br>\n  second<br><br>third<br></h3>"
+            .'<a href="/x/"><h4><strong>Linked </strong><br>title</h4></a>'
+        );
+
+        $this->assertStringContainsString("## Tilaa uutiskirje kuukausittain\n", $markdown);
+        $this->assertStringContainsString("### First second third\n", $markdown);
+        $this->assertMatchesRegularExpression('/^#### \[\*{0,2}Linked\*{0,2} title\]\(https:\/\/example\.com\/x\/\)$/m', $markdown);
+    }
+
     public function test_tables_are_converted(): void
     {
         $markdown = $this->convert('<table><thead><tr><th>Size</th><th>Price</th></tr></thead><tbody><tr><td>S</td><td>10</td></tr></tbody></table>');

@@ -104,9 +104,27 @@ class Converter
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
         $this->trimLineStarts($main);
+        $this->joinHeadingLines($main);
         $this->keepCellLineBreaks($main);
 
         return $this->doc->saveHtml($main);
+    }
+
+    /**
+     * A heading is one line of markdown, so a `<br>` an editor breaks it
+     * with would leave everything after it a paragraph of its own.
+     */
+    protected function joinHeadingLines(Element $main): void
+    {
+        foreach ($main->querySelectorAll('h1 br, h2 br, h3 br, h4 br, h5 br, h6 br') as $br) {
+            // A selector list returns an element once per part it matches.
+            if (! $br->parentNode) {
+                continue;
+            }
+            $before = (string) $br->previousSibling?->textContent;
+
+            $before !== '' && str_contains(self::WHITESPACE, $before[-1]) ? $br->remove() : $br->replaceWith(' ');
+        }
     }
 
     /**
