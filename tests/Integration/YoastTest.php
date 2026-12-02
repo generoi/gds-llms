@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\LlmsTxt\Document;
+use GeneroWP\Llms\Markdown\Endpoint;
 use WP_UnitTestCase;
 
 /**
@@ -27,5 +28,17 @@ class YoastTest extends WP_UnitTestCase
         update_option('show_on_front', 'posts');
 
         $this->assertSame('Acme, from the homepage settings.', (new Document)->document('')['summary']);
+    }
+
+    public function test_a_noindexed_page_has_no_markdown(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        $page = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Thank you']);
+
+        $this->go_to(get_permalink($page));
+        $this->assertTrue((new Endpoint)->isAvailable());
+
+        $GLOBALS['yoast_noindex'] = [$page];
+        $this->assertFalse((new Endpoint)->isAvailable());
     }
 }

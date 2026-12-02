@@ -36,6 +36,16 @@ class Yoast
     }
 
     /**
+     * Whether a post is set to noindex, on the post or by its type's default.
+     */
+    public static function isNoindex(WP_Post $post): bool
+    {
+        $meta = self::isActive() ? YoastSEO()->meta->for_post($post->ID) : false;
+
+        return $meta && ($meta->robots['index'] ?? '') === 'noindex';
+    }
+
+    /**
      * What Yoast would print in a post's `<head>`, or without a post in the
      * home page's, or null without Yoast: title, description, first Open Graph
      * image and schema graph.

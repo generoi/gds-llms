@@ -6,6 +6,7 @@ use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\FacetWP;
 use GeneroWP\Llms\Integrations\WooCommerce;
+use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
 use WP_Post;
 
@@ -220,6 +221,12 @@ class Endpoint
 
         // A post whose permalink is a file (see isHtmlPath()).
         if (is_singular() && $object instanceof WP_Post && self::url(get_permalink($object)) === '') {
+            $available = false;
+        }
+
+        // A page kept out of search, a thank-you or an offer page, is kept
+        // from models too.
+        if ($object instanceof WP_Post && Yoast::isNoindex($object)) {
             $available = false;
         }
 
