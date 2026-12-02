@@ -112,6 +112,7 @@ class Converter
         $this->describeForms($main);
         Html::remove($main, 'input, select, textarea');
         $this->replaceIframes($main);
+        $this->describeFigures($main);
         $this->cleanImages($main);
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
@@ -308,16 +309,72 @@ class Converter
     }
 
     /**
+     * A figure is a block, and its caption a line of its own, in italics so it
+     * reads as a caption: left inline, a gallery's captions run together into
+     * one paragraph. A caption also names the only image of a figure that has
+     * no alt, and one repeating the alt is said once.
+     */
+    protected function describeFigures(Element $main): void
+    {
+        foreach ($main->querySelectorAll('figcaption') as $caption) {
+            $text = Format::text($caption->textContent);
+            $figure = $caption->closest('figure');
+            $images = [];
+            foreach ($figure?->querySelectorAll('img') ?? [] as $img) {
+                if ($img->closest('figure') === $figure && $this->imageSource($img) !== '') {
+                    $images[] = $img;
+                }
+            }
+
+            if (count($images) === 1 && Format::text($images[0]->getAttribute('alt')) === '') {
+                $images[0]->setAttribute('alt', $text);
+            }
+
+            $said = array_map(fn (Element $img) => Format::text($img->getAttribute('alt')), $images);
+
+            // A caption's link is more than the alt can carry.
+            if ($text === '' || (in_array($text, $said, true) && ! $caption->querySelector('a[href]'))) {
+                $caption->remove();
+
+                continue;
+            }
+
+            $line = $this->doc->createElement('div');
+            if ($caption->querySelector(self::BLOCKS)) {
+                $line->append(...iterator_to_array($caption->childNodes));
+            } else {
+                $em = $this->doc->createElement('em');
+                $em->append(...iterator_to_array($caption->childNodes));
+                $line->append($em);
+            }
+            $caption->replaceWith($line);
+        }
+
+        foreach ($main->querySelectorAll('figure') as $figure) {
+            $block = $this->doc->createElement('div');
+            $block->append(...iterator_to_array($figure->childNodes));
+            $figure->replaceWith($block);
+        }
+    }
+
+    /**
+     * An image's address; lazy loaders keep the real one in `data-src`.
+     */
+    protected function imageSource(Element $img): string
+    {
+        $src = (string) $img->getAttribute('src');
+
+        return $src === '' || str_starts_with($src, 'data:') ? (string) $img->getAttribute('data-src') : $src;
+    }
+
+    /**
      * `alt=""` marks an image decorative; one without alt has no name to
-     * announce either. Lazy loaders keep the real address in `data-src`.
+     * announce either.
      */
     protected function cleanImages(Element $main): void
     {
         foreach ($main->querySelectorAll('img') as $img) {
-            $src = (string) $img->getAttribute('src');
-            if ($src === '' || str_starts_with($src, 'data:')) {
-                $src = (string) $img->getAttribute('data-src');
-            }
+            $src = $this->imageSource($img);
 
             if (Format::text($img->getAttribute('alt')) === '' || $src === '') {
                 $img->remove();
