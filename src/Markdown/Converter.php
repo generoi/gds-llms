@@ -49,8 +49,8 @@ class Converter
 
     /**
      * Convert a whole page: its `<main>` (or `role="main"`), else its `<body>`,
-     * after the page's frontmatter. The page's `<title>` becomes the H1 unless
-     * the main content starts with one.
+     * between the page's frontmatter and its JSON-LD. The page's `<title>`
+     * becomes the H1 unless the main content starts with one.
      */
     public function page(string $html): string
     {
@@ -66,16 +66,13 @@ class Converter
         $frontmatter = new Frontmatter($this->doc, $this->base);
         $yaml = $frontmatter->yaml();
         /**
-         * JSON-LD to append to the markdown in a fenced `json` block. Nothing
-         * by default: a page's schema graph mostly repeats the body and the
-         * frontmatter. Return the blocks, or parts of them, that say what the
-         * body doesn't, such as an Event's.
+         * The JSON-LD appended to the markdown in a fenced `json` block.
+         * Return false to leave it out, or only the blocks or parts to keep.
          *
-         * @param  array<mixed>  $keep  none
-         * @param  array<mixed>  $blocks  the page's JSON-LD blocks, decoded
+         * @param  array<mixed>|false  $blocks  the page's JSON-LD blocks, decoded
          * @param  string  $url  the page's URL
          */
-        $jsonLd = (array) apply_filters('gds/llms/markdown_json_ld', [], $frontmatter->jsonLd(), $this->base);
+        $jsonLd = (array) (apply_filters('gds/llms/markdown_json_ld', $frontmatter->jsonLd(), $this->base) ?: []);
 
         $markdown = $this->toMarkdown($this->clean($main));
 
