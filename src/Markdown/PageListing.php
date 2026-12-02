@@ -40,15 +40,18 @@ class PageListing
         $listing->set('posts_per_page', $this->listings->perPage((int) ($args['posts_per_page'] ?? get_option('posts_per_page')), $listing));
         $listing->get_posts();
 
-        return $this->linksAny($page->html(), array_slice($listing->posts, 0, 5)) ? $page : new ArchiveSource($listing, $page->url());
+        return self::linksAny($page->html(), $listing->posts) ? $page : new ArchiveSource($listing, $page->url());
     }
 
     /**
+     * Whether the HTML already links one of a listing's first posts, so
+     * listing them again would repeat it.
+     *
      * @param  array<int, WP_Post|int>  $posts
      */
-    protected function linksAny(string $html, array $posts): bool
+    public static function linksAny(string $html, array $posts): bool
     {
-        foreach ($posts as $post) {
+        foreach (array_slice($posts, 0, 5) as $post) {
             if (str_contains($html, 'href="'.esc_url((string) get_permalink($post)).'"')) {
                 return true;
             }

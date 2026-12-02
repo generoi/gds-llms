@@ -43,17 +43,13 @@ class ArchiveSource implements Source
         $pages = (int) $this->query->max_num_pages;
 
         // The title goes in <title>: the converter makes it the H1 unless the
-        // introduction already has one.
+        // introduction starts with one.
         $main = $intro.($page === 1 ? $this->children() : '');
-        $main .= '<p>'.esc_html(Format::resultCount((int) $this->query->found_posts, $page, $pages)).'</p>';
-        $main .= $this->list(array_map(fn (WP_Post $post) => $this->item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
 
-        // The pages' own markdown, where a reader paging through is going.
-        if ($pages > 1) {
-            $main .= '<p><strong>'.esc_html__('Pages').'</strong></p>'.$this->list(array_map(
-                fn (int $n) => sprintf('<a href="%s">%d</a>', esc_url(Endpoint::url(get_pagenum_link($n)) ?: get_pagenum_link($n)), $n),
-                range(1, $pages),
-            ));
+        // A posts page whose content lists the posts itself, with a Query Loop
+        // say, is the listing already, and pages through it its own way.
+        if (! (get_queried_object() instanceof WP_Post && PageListing::linksAny($intro, $this->query->posts))) {
+            $main .= $this->results($page, $pages);
         }
 
         return sprintf(
@@ -64,6 +60,25 @@ class ArchiveSource implements Source
             Polylang::alternateLinks(),
             $main
         );
+    }
+
+    /**
+     * The result count, this page's posts and the other pages.
+     */
+    protected function results(int $page, int $pages): string
+    {
+        $html = '<p>'.esc_html(Format::resultCount((int) $this->query->found_posts, $page, $pages)).'</p>';
+        $html .= $this->list(array_map(fn (WP_Post $post) => $this->item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
+
+        // The pages' own markdown, where a reader paging through is going.
+        if ($pages > 1) {
+            $html .= '<p><strong>'.esc_html__('Pages').'</strong></p>'.$this->list(array_map(
+                fn (int $n) => sprintf('<a href="%s">%d</a>', esc_url(Endpoint::url(get_pagenum_link($n)) ?: get_pagenum_link($n)), $n),
+                range(1, $pages),
+            ));
+        }
+
+        return $html;
     }
 
     /**
