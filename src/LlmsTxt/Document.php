@@ -8,6 +8,7 @@ use GeneroWP\Llms\Integrations\RankMath;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use GeneroWP\Llms\Markdown\JsonLd;
 use GeneroWP\Llms\Post;
 use WP_Post;
 
@@ -27,7 +28,7 @@ use WP_Post;
  *
  * @phpstan-type Section array{heading: string, lines: string[]}
  * @phpstan-type Link array{title: string, url: string, description: string, depth: int}
- * @phpstan-type DocumentArray array{title: string, summary: string, intro: array<string, string>, links: string[], sections: Section[]}
+ * @phpstan-type DocumentArray array{title: string, summary: string, intro: array<string, string>, links: string[], organization?: array<mixed>, sections: Section[]}
  */
 class Document
 {
@@ -122,6 +123,7 @@ class Document
             'summary' => $summary,
             'intro' => $this->intro($language),
             'links' => $links,
+            'organization' => JsonLd::organization(),
             'sections' => array_merge($this->mergeSections($sections), $this->catalogue->sections($language), $this->optionalSections()),
         ];
     }
@@ -146,6 +148,10 @@ class Document
         if ($document['links']) {
             $header[] = '';
             $header = array_merge($header, $document['links']);
+        }
+
+        if (! empty($document['organization'])) {
+            array_push($header, '', '```json', (string) wp_json_encode(['@context' => 'https://schema.org'] + $document['organization'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), '```');
         }
 
         $sections = array_map(

@@ -70,10 +70,10 @@ class Converter
          * The JSON-LD appended to the markdown in a fenced `json` block.
          * Return false to leave it out, or only the blocks or parts to keep.
          *
-         * @param  array<mixed>|false  $blocks  the page's JSON-LD blocks, decoded
+         * @param  array<mixed>|false  $blocks  the page's JSON-LD blocks, decoded and trimmed
          * @param  string  $url  the page's URL
          */
-        $jsonLd = (array) (apply_filters('gds/llms/markdown_json_ld', $frontmatter->jsonLd(), $this->base) ?: []);
+        $jsonLd = (array) (apply_filters('gds/llms/markdown_json_ld', JsonLd::trim($frontmatter->jsonLd()), $this->base) ?: []);
 
         $markdown = $this->toMarkdown($this->clean($main));
 

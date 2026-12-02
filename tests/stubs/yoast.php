@@ -11,7 +11,10 @@ function YoastSEO(): object
     {
         public function for_home_page(): object
         {
-            return $this->meta('Acme, from the homepage settings.');
+            $meta = $this->meta('Acme, from the homepage settings.');
+            $meta->schema = $GLOBALS['yoast_home_schema'] ?? [];
+
+            return $meta;
         }
 
         public function for_post(int $id): object

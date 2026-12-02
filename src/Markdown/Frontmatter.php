@@ -36,6 +36,7 @@ class Frontmatter
             'url' => $this->doc->querySelector('link[rel="canonical"]')?->getAttribute('href') ?: $this->base,
             'language' => $language = Format::text($this->doc->documentElement?->getAttribute('lang')),
             'translations' => $this->translations($language),
+            'breadcrumb' => $this->breadcrumb(),
             'published' => $article['published'] ?: $this->meta('article:published_time'),
             'modified' => $this->meta('article:modified_time'),
             'author' => $article['author'] ?: $this->metas('gds-llms:author'),
@@ -88,20 +89,20 @@ class Frontmatter
     }
 
     /**
-     * The schema.org nodes of every block, out of their `@graph`s and lists.
+     * The trail from the front page to this one, from the page's schema.org
+     * BreadcrumbList.
      *
-     * @return array<array<mixed>>
+     * @return array<array{name: string, url?: string}>
      */
-    protected function nodes(): array
+    protected function breadcrumb(): array
     {
-        $nodes = [];
-        foreach ($this->jsonLd() as $data) {
-            if (is_array($data)) {
-                array_push($nodes, ...array_values(array_filter($data['@graph'] ?? (array_is_list($data) ? $data : [$data]), 'is_array')));
-            }
-        }
-
-        return $nodes;
+        /**
+         * The frontmatter's `breadcrumb`. Return `[]` to leave it out.
+         *
+         * @param  array<array{name: string, url?: string}>  $crumbs
+         * @param  string  $url  the page's URL
+         */
+        return (array) apply_filters('gds/llms/breadcrumb', JsonLd::breadcrumb($this->jsonLd()), $this->base);
     }
 
     /**
@@ -112,7 +113,7 @@ class Frontmatter
      */
     protected function article(): array
     {
-        $nodes = $this->nodes();
+        $nodes = JsonLd::nodes($this->jsonLd());
 
         foreach ($nodes as $node) {
             if (! preg_grep('/(Article|BlogPosting)$/', array_filter((array) ($node['@type'] ?? []), 'is_string'))) {
