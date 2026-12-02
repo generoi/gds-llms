@@ -70,15 +70,24 @@ class ArchiveSource implements Source
         $html = '<p>'.esc_html(Format::resultCount((int) $this->query->found_posts, $page, $pages)).'</p>';
         $html .= $this->list(array_map(fn (WP_Post $post) => $this->item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
 
-        // The pages' own markdown, where a reader paging through is going.
-        if ($pages > 1) {
-            $html .= '<p><strong>'.esc_html__('Pages').'</strong></p>'.$this->list(array_map(
-                fn (int $n) => sprintf('<a href="%s">%d</a>', esc_url(Endpoint::url(get_pagenum_link($n)) ?: get_pagenum_link($n)), $n),
-                range(1, $pages),
-            ));
+        // The neighbouring pages' own markdown, where a reader paging through
+        // is going: the count above says which page of how many this is.
+        $links = [];
+        if ($page > 1) {
+            $links[] = $this->pageLink($page - 1, __('&laquo; Previous Page'));
+        }
+        if ($page < $pages) {
+            $links[] = $this->pageLink($page + 1, __('Next Page &raquo;'));
         }
 
-        return $html;
+        return $html.$this->list($links);
+    }
+
+    protected function pageLink(int $page, string $label): string
+    {
+        $url = get_pagenum_link($page, false);
+
+        return sprintf('<a href="%s">%s</a>', esc_url(Endpoint::url($url) ?: $url), esc_html($label));
     }
 
     /**
@@ -133,6 +142,10 @@ class ArchiveSource implements Source
     protected function item(WP_Post $post): string
     {
         $item = sprintf('<a href="%s">%s</a>', esc_url((string) get_permalink($post)), esc_html(get_the_title($post)));
+
+        if (Post::isDated($post)) {
+            $item .= ' ('.esc_html((string) get_the_date('Y-m-d', $post)).')';
+        }
 
         if ($price = WooCommerce::priceText($post)) {
             $item .= ' — '.esc_html($price);

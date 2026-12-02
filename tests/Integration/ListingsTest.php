@@ -188,7 +188,7 @@ class ListingsTest extends WP_UnitTestCase
         $this->assertTrue((new Markdown)->isAvailable());
         $this->assertStringContainsString('# Category: News', $markdown);
         $this->assertStringContainsString('2 results.', $markdown);
-        $this->assertStringContainsString('- [Pumps arrive]('.get_permalink($first).'): New hand pumps in stock.', $markdown);
+        $this->assertStringContainsString('- [Pumps arrive]('.get_permalink($first).') ('.get_the_date('Y-m-d', $first).'): New hand pumps in stock.', $markdown);
     }
 
     public function test_listing_items_are_filterable(): void
@@ -213,7 +213,7 @@ class ListingsTest extends WP_UnitTestCase
         $markdown = $this->markdown();
 
         $this->assertStringContainsString('5 results, page 1 of 2.', $markdown);
-        $this->assertStringContainsString('- [2]('.Markdown::url(get_pagenum_link(2)).')', $markdown);
+        $this->assertStringContainsString('- [Next Page »]('.Markdown::url(get_pagenum_link(2)).')', $markdown);
     }
 
     /**
