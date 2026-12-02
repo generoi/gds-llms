@@ -407,6 +407,21 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('## [Calibration day](https://youtube.com/watch?v=1)', $markdown);
     }
 
+    public function test_a_line_break_in_a_heading_is_a_space(): void
+    {
+        $markdown = $this->convert(
+            '<h2 class="wp-block-heading">Order our <br>monthly letter</h2>'
+            ."<h3><a href=\"/x/\">Spring<br>\n  <span>offers<br></span></a></h3>"
+            .'<h4><button aria-controls="panel">Opening<br>hours</button></h4><div id="panel">Daily</div>'
+            .'<p>First<br>Second</p>'
+        );
+
+        $this->assertStringContainsString("## Order our monthly letter\n", $markdown);
+        $this->assertStringContainsString("### [Spring offers](https://example.com/x/)\n", $markdown);
+        $this->assertStringContainsString("#### Opening hours\n", $markdown);
+        $this->assertStringContainsString("First\nSecond", $markdown);
+    }
+
     public function test_tables_are_converted(): void
     {
         $markdown = $this->convert('<table><thead><tr><th>Size</th><th>Price</th></tr></thead><tbody><tr><td>S</td><td>10</td></tr></tbody></table>');
