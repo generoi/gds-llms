@@ -49,8 +49,8 @@ class Converter
 
     /**
      * Convert a whole page: its `<main>` (or `role="main"`), else its `<body>`,
-     * after the page's frontmatter. The page's `<title>` becomes the H1 when
-     * the main content has none.
+     * after the page's frontmatter. The page's `<title>` becomes the H1 unless
+     * the main content starts with one.
      */
     public function page(string $html): string
     {
@@ -79,7 +79,8 @@ class Converter
 
         $markdown = $this->toMarkdown($this->clean($main));
 
-        if (! preg_match('/^# /m', $markdown) && ($title = $this->doc->querySelector('title'))) {
+        // An H1 further down, a promotion's say, does not title the page.
+        if (! str_starts_with($markdown, '# ') && ($title = $this->doc->querySelector('title'))) {
             $markdown = trim('# '.Format::text($title->textContent)."\n\n".$markdown);
         }
 
