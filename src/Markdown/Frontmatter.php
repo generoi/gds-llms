@@ -7,8 +7,7 @@ use GeneroWP\Llms\Format;
 
 /**
  * A page's metadata, laid out as Cloudflare's Markdown for Agents lays it out:
- * YAML frontmatter before the content, the page's JSON-LD in a fenced `json`
- * block after it.
+ * YAML frontmatter before the content. Also reads the page's JSON-LD.
  */
 class Frontmatter
 {

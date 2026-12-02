@@ -182,14 +182,16 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringNotContainsString('price:', $markdown);
     }
 
-    public function test_json_ld_is_appended_in_a_fenced_block(): void
+    public function test_json_ld_is_appended_only_when_asked_for(): void
     {
-        $markdown = $this->page(
-            '<p>Body</p><script type="application/ld+json">{"@type": "Product", "name": "Pump"}</script>',
-            '<title>T</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script><script type="application/ld+json">not json</script>'
-        );
+        $body = '<p>Body</p><script type="application/ld+json">{"@type": "Event", "name": "Fair"}</script>';
+        $head = '<title>T</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization"}</script><script type="application/ld+json">not json</script>';
 
-        $this->assertStringEndsWith("Body\n\n```json\n{\"@context\":\"https://schema.org\",\"@type\":\"Organization\"}\n{\"@type\":\"Product\",\"name\":\"Pump\"}\n```\n", $markdown);
+        $this->assertStringEndsWith("Body\n", $this->page($body, $head));
+
+        add_filter('gds/llms/markdown_json_ld', fn (array $keep, array $blocks) => $blocks, 10, 2);
+
+        $this->assertStringEndsWith("Body\n\n```json\n{\"@context\":\"https://schema.org\",\"@type\":\"Organization\"}\n{\"@type\":\"Event\",\"name\":\"Fair\"}\n```\n", $this->page($body, $head));
     }
 
     public function test_only_the_main_content_is_converted(): void
