@@ -30,28 +30,63 @@ class YoastTest extends WP_UnitTestCase
         $this->assertSame('Acme, from the homepage settings.', (new Document)->document('')['summary']);
     }
 
-    public function test_a_noindexed_page_has_no_markdown(): void
+    public function test_a_noindexed_pages_markdown_answers_but_is_not_advertised(): void
     {
         $this->set_permalink_structure('/%postname%/');
         $page = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Thank you']);
 
         $this->go_to(get_permalink($page));
-        $this->assertTrue((new Endpoint)->isAvailable());
+        $this->assertNotSame('', (new Endpoint)->alternateUrl());
 
         $GLOBALS['yoast_noindex'] = [$page];
+        $this->assertTrue((new Endpoint)->isAvailable());
+        $this->assertSame('', (new Endpoint)->alternateUrl());
+
+        add_filter('gds/llms/markdown_noindex', '__return_false');
         $this->assertFalse((new Endpoint)->isAvailable());
     }
 
-    public function test_a_noindexed_term_archive_has_no_markdown(): void
+    public function test_noindexed_pages_and_terms_are_left_out_of_llms_txt(): void
     {
         $this->set_permalink_structure('/%postname%/');
+        register_nav_menus(['primary_navigation' => 'Primary']);
+        $menu = wp_create_nav_menu('Primary');
+        $page = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Thank you']);
+        $term = self::factory()->category->create(['name' => 'Offers']);
+        self::factory()->post->create(['post_category' => [$term]]);
+
+        foreach ([['post_type', 'page', $page], ['taxonomy', 'category', $term]] as [$type, $object, $id]) {
+            wp_update_nav_menu_item($menu, 0, ['menu-item-type' => $type, 'menu-item-object' => $object, 'menu-item-object-id' => $id, 'menu-item-status' => 'publish']);
+        }
+        set_theme_mod('nav_menu_locations', ['primary_navigation' => $menu]);
+        add_filter('gds/llms_txt/taxonomies', fn () => ['category']);
+
+        $listed = (new Document)->build('');
+        $this->assertStringContainsString('[Thank you]', $listed);
+        $this->assertStringContainsString('[Offers]', $listed);
+
+        $GLOBALS['yoast_noindex'] = [$page];
+        $GLOBALS['yoast_noindex_terms'] = [$term];
+
+        $left = (new Document)->build('');
+        $this->assertStringNotContainsString('Thank you', $left);
+        $this->assertStringNotContainsString('Offers', $left);
+    }
+
+    public function test_a_noindexed_term_archives_markdown_is_not_advertised(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        // Core's taxonomies take their pretty URLs from a fresh registration.
+        create_initial_taxonomies();
+        flush_rewrite_rules();
         $term = self::factory()->category->create(['name' => 'Offers']);
         self::factory()->post->create(['post_category' => [$term]]);
 
         $this->go_to(get_term_link($term, 'category'));
-        $this->assertTrue((new Endpoint)->isAvailable());
+        $this->assertNotSame('', (new Endpoint)->alternateUrl());
 
         $GLOBALS['yoast_noindex_terms'] = [$term];
-        $this->assertFalse((new Endpoint)->isAvailable());
+        $this->assertTrue((new Endpoint)->isAvailable());
+        $this->assertSame('', (new Endpoint)->alternateUrl());
     }
 }

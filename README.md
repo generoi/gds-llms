@@ -19,6 +19,8 @@ The output follows Cloudflare's [Markdown for Agents](https://developers.cloudfl
 
 **`robots.txt`** states the site's AI usage policy in both emerging vocabularies, in a `User-agent: *` group of its own at the end (crawlers merge it with the site's own `*` group): Cloudflare's [Content Signals](https://blog.cloudflare.com/content-signals-policy/) (`Content-Signal: search=yes, ai-input=yes, ai-train=yes`) and the IETF [aipref](https://datatracker.ietf.org/wg/aipref/about/) draft (`Content-Usage: train-ai=y, ai-use=y, search=y`), with Cloudflare's policy notice, which makes a declined use an express reservation of rights under EU copyright law. No crawler honours either yet, so a declined use also gets a `Disallow: /` group for the crawlers known to do it. Everything is allowed by default, and everything declined on a site that discourages search engines (Settings → Reading). Only WordPress' virtual robots.txt is changed; a physical `robots.txt` in the web root is served as is.
 
+A post or term archive Yoast or Rank Math sets to noindex is left out of llms.txt (menu links and catalogue terms alike) and its HTML page doesn't advertise markdown; its `md/` URL still answers when asked for, unless `gds/llms/markdown_noindex` returns `false`.
+
 Both responses carry `X-Robots-Tag: noindex`, and the same policy as `Content-Signal` and `Content-Usage` headers. With [sage-cachetags](https://github.com/generoi/sage-cachetags) installed they also carry surrogate keys, so the CDN is purged when the content changes; without it they are cached like any other page.
 
 Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carousels) has no HTML to convert, so it is missing from the markdown.
@@ -41,7 +43,8 @@ Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carouse
 | `gds/llms/markdown_listing` | `null` | In `content` mode, the `WP_Query` arguments of what a page lists beneath its content when its template renders the listing (`['post_type' => 'case']`). Gets the page's `WP_Post`. |
 | `gds/llms/markdown_listing_item` | link, article date, product price, description | In a listing this package builds (archives in `content` mode), one post's line as HTML: add its author or a field. Gets the `WP_Post`. |
 | `gds/llms/markdown_per_page` | 100, or the listing's own size where larger or unlimited | Results per markdown page of a listing; for an archive, how many it may have to come whole on its first page. Gets the listing's `WP_Query`, or the Query Loop block. Return the size it has on the HTML page to leave it as it is. |
-| `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page, nor a post or term archive Yoast or Rank Math sets to noindex; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
+| `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
+| `gds/llms/markdown_noindex` | `true` | Return `false` to serve no markdown at all for a post or term archive set to noindex. Gets the `WP_Post` or `WP_Term`. |
 | `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt and markdown responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
 
 ```php

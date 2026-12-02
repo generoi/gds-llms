@@ -176,7 +176,18 @@ class Endpoint
      */
     public function alternateUrl(): string
     {
-        return $this->isAvailable() ? self::url($this->pageUrl()) : '';
+        // A page kept out of search is not advertised, though its markdown
+        // answers when asked for.
+        return $this->isAvailable() && ! self::isNoindex(get_queried_object()) ? self::url($this->pageUrl()) : '';
+    }
+
+    /**
+     * Whether Yoast or Rank Math sets a post or term to noindex.
+     */
+    public static function isNoindex(mixed $object): bool
+    {
+        return ($object instanceof WP_Post || $object instanceof WP_Term)
+            && (Yoast::isNoindex($object) || RankMath::isNoindex($object));
     }
 
     /**
@@ -226,9 +237,14 @@ class Endpoint
             $available = false;
         }
 
-        // A page or term archive kept out of search, a thank-you or an offer
-        // page, is kept from models too.
-        if (($object instanceof WP_Post || $object instanceof WP_Term) && (Yoast::isNoindex($object) || RankMath::isNoindex($object))) {
+        /**
+         * Whether a post or term archive set to noindex still has markdown at
+         * its `md/` URL. It is never advertised either way.
+         *
+         * @param  bool  $serve
+         * @param  WP_Post|WP_Term  $object  the queried object
+         */
+        if (self::isNoindex($object) && ! apply_filters('gds/llms/markdown_noindex', true, $object)) {
             $available = false;
         }
 

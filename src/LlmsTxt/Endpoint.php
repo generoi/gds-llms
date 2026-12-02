@@ -54,8 +54,12 @@ class Endpoint
         'woocommerce_currency',
         'woocommerce_prices_include_tax',
         'default_product_cat',
-        // Yoast's description templates, used where a post has none of its own.
+        // Yoast's description templates, used where a post has none of its own,
+        // and its noindex defaults.
         'wpseo_titles',
+        // Yoast's per-term settings, and Rank Math's defaults: noindex.
+        'wpseo_taxonomy_meta',
+        'rank-math-options-titles',
     ];
 
     /**
@@ -86,6 +90,9 @@ class Endpoint
         add_action('added_post_meta', [$this, 'flushForPostMeta'], 10, 3);
         add_action('updated_post_meta', [$this, 'flushForPostMeta'], 10, 3);
         add_action('deleted_post_meta', [$this, 'flushForPostMeta'], 10, 3);
+        add_action('added_term_meta', [$this, 'flushForTermMeta'], 10, 3);
+        add_action('updated_term_meta', [$this, 'flushForTermMeta'], 10, 3);
+        add_action('deleted_term_meta', [$this, 'flushForTermMeta'], 10, 3);
         add_action('saved_term', [$this, 'flushForTerm'], 10, 3);
         add_action('delete_term', [$this, 'flushForTerm'], 10, 3);
         add_action('wp_update_nav_menu', [$this, 'scheduleFlush']);
@@ -367,6 +374,11 @@ class Endpoint
     public const META_PREFIX = '_yoast_wpseo_';
 
     /**
+     * Rank Math's noindex setting, on a post or a term.
+     */
+    public const RANK_MATH_ROBOTS = 'rank_math_robots';
+
+    /**
      * Only content that can appear in the document: not revisions, autosaves
      * (every minute while someone edits) or orders and other non-public types,
      * which would otherwise flush it on every checkout.
@@ -454,13 +466,23 @@ class Endpoint
      */
     public function flushForPostMeta(int|array $metaId, int $postId, string $key): void
     {
-        if (! str_starts_with($key, self::META_PREFIX)) {
+        if (! str_starts_with($key, self::META_PREFIX) && $key !== self::RANK_MATH_ROBOTS) {
             return;
         }
 
         $post = $postId ? get_post($postId) : null;
         if ($post && is_post_publicly_viewable($post)) {
             $this->flushForPost($postId, $post);
+        }
+    }
+
+    /**
+     * @param  int|int[]  $metaId
+     */
+    public function flushForTermMeta(int|array $metaId, int $termId, string $key): void
+    {
+        if ($key === self::RANK_MATH_ROBOTS) {
+            $this->scheduleFlush();
         }
     }
 

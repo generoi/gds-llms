@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
+use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 
 /**
  * The site's menus as llms.txt sections.
@@ -193,7 +194,7 @@ class Menus
 
     /**
      * The item's own link, or null for a placeholder, a page that is not
-     * public, or a URL already listed.
+     * public or is set to noindex, or a URL already listed.
      *
      * @param  array<string, bool>  $seen
      * @return Link|null
@@ -213,7 +214,13 @@ class Menus
         // up in a document cached for every visitor.
         $public = ! $postId || is_post_publicly_viewable($postId);
 
-        if ($url === '' || ! $public || isset($seen[$key])) {
+        $object = match ($item->type) {
+            'post_type' => get_post($postId),
+            'taxonomy' => get_term((int) $item->object_id),
+            default => null,
+        };
+
+        if ($url === '' || ! $public || Markdown::isNoindex($object) || isset($seen[$key])) {
             return null;
         }
 
