@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Integrations;
 
 use WP_Post;
+use WP_Term;
 
 class Yoast
 {
@@ -36,11 +37,18 @@ class Yoast
     }
 
     /**
-     * Whether a post is set to noindex, on the post or by its type's default.
+     * Whether a post or term is set to noindex, on itself or by the default
+     * for its type or taxonomy.
      */
-    public static function isNoindex(WP_Post $post): bool
+    public static function isNoindex(WP_Post|WP_Term $object): bool
     {
-        $meta = self::isActive() ? YoastSEO()->meta->for_post($post->ID) : false;
+        if (! self::isActive()) {
+            return false;
+        }
+
+        $meta = $object instanceof WP_Post
+            ? YoastSEO()->meta->for_post($object->ID)
+            : YoastSEO()->meta->for_term($object->term_id);
 
         return $meta && ($meta->robots['index'] ?? '') === 'noindex';
     }

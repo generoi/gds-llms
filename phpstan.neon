@@ -12,6 +12,8 @@ parameters:
         - vendor/wpsyntex/polylang-stubs/polylang-stubs.php
         # FacetWP ships no stubs package; ours mirrors what the integration calls.
         - tests/stubs/facetwp.php
+        # Nor does Rank Math.
+        - tests/stubs/rank-math.php
     ignoreErrors:
         # sage-cachetags is optional and only touched behind class_exists();
         # requiring it for analysis would pull all of Acorn into dev.

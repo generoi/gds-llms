@@ -41,4 +41,17 @@ class YoastTest extends WP_UnitTestCase
         $GLOBALS['yoast_noindex'] = [$page];
         $this->assertFalse((new Endpoint)->isAvailable());
     }
+
+    public function test_a_noindexed_term_archive_has_no_markdown(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        $term = self::factory()->category->create(['name' => 'Offers']);
+        self::factory()->post->create(['post_category' => [$term]]);
+
+        $this->go_to(get_term_link($term, 'category'));
+        $this->assertTrue((new Endpoint)->isAvailable());
+
+        $GLOBALS['yoast_noindex_terms'] = [$term];
+        $this->assertFalse((new Endpoint)->isAvailable());
+    }
 }

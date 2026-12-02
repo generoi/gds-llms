@@ -19,6 +19,11 @@ function YoastSEO(): object
             return $this->meta('', in_array($id, $GLOBALS['yoast_noindex'] ?? [], true) ? 'noindex' : 'index');
         }
 
+        public function for_term(int $id): object
+        {
+            return $this->meta('', in_array($id, $GLOBALS['yoast_noindex_terms'] ?? [], true) ? 'noindex' : 'index');
+        }
+
         private function meta(string $description, string $index = 'index'): object
         {
             return (object) ['title' => '', 'description' => $description, 'robots' => ['index' => $index], 'open_graph_images' => [], 'schema' => []];

@@ -5,10 +5,12 @@ namespace GeneroWP\Llms\Markdown;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\FacetWP;
+use GeneroWP\Llms\Integrations\RankMath;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
 use WP_Post;
+use WP_Term;
 
 /**
  * A markdown version of every page, at the page URL followed by `md/`:
@@ -224,9 +226,9 @@ class Endpoint
             $available = false;
         }
 
-        // A page kept out of search, a thank-you or an offer page, is kept
-        // from models too.
-        if ($object instanceof WP_Post && Yoast::isNoindex($object)) {
+        // A page or term archive kept out of search, a thank-you or an offer
+        // page, is kept from models too.
+        if (($object instanceof WP_Post || $object instanceof WP_Term) && (Yoast::isNoindex($object) || RankMath::isNoindex($object))) {
             $available = false;
         }
 

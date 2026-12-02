@@ -41,7 +41,7 @@ Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carouse
 | `gds/llms/markdown_listing` | `null` | In `content` mode, the `WP_Query` arguments of what a page lists beneath its content when its template renders the listing (`['post_type' => 'case']`). Gets the page's `WP_Post`. |
 | `gds/llms/markdown_listing_item` | link, article date, product price, description | In a listing this package builds (archives in `content` mode), one post's line as HTML: add its author or a field. Gets the `WP_Post`. |
 | `gds/llms/markdown_per_page` | 100, or the listing's own size where larger or unlimited | Results per markdown page of a listing; for an archive, how many it may have to come whole on its first page. Gets the listing's `WP_Query`, or the Query Loop block. Return the size it has on the HTML page to leave it as it is. |
-| `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page, nor a post Yoast keeps out of search; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
+| `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page, nor a post or term archive Yoast or Rank Math sets to noindex; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
 | `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt and markdown responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
 
 ```php
