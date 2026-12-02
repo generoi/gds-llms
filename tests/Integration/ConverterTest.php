@@ -35,6 +35,42 @@ class ConverterTest extends WP_UnitTestCase
     }
 
     /**
+     * A post-template card holds blocks, which blank lines keep apart.
+     */
+    public function test_a_list_with_a_blank_line_in_an_item_separates_all_its_items(): void
+    {
+        $card = fn (string $n) => "<li>\n  <div>Kicker $n</div>\n  <h3><a href=\"/$n/\">Title $n</a></h3>\n  <p>Excerpt $n.</p>\n</li>";
+        $markdown = $this->convert('<h1>News</h1><ul>'.$card('one')."\n".$card('two')."\n<li>Archive</li></ul><p>After</p>");
+
+        $this->assertStringContainsString(implode("\n", [
+            '- Kicker one',
+            '',
+            '    ### [Title one](https://example.com/one/)',
+            '',
+            '    Excerpt one.',
+            '',
+            '- Kicker two',
+            '',
+            '    ### [Title two](https://example.com/two/)',
+            '',
+            '    Excerpt two.',
+            '',
+            '- Archive',
+            '',
+            'After',
+        ]), $markdown);
+    }
+
+    public function test_a_list_of_one_line_items_stays_tight(): void
+    {
+        $markdown = $this->convert(
+            '<ol><li><p>One</p></li><li><div>Two</div><p>&nbsp;</p></li><li>Three<ul><li>Nested</li><li>Items</li></ul></li><li>Four</li></ol>'
+        );
+
+        $this->assertStringContainsString("1. One\n2. Two\n3. Three\n    - Nested\n    - Items\n4. Four", $markdown);
+    }
+
+    /**
      * Polylang's hreflang links, as page mode finds them and content mode's
      * sources print them: each other language's markdown URL, not itself, not
      * x-default.
