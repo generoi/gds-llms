@@ -118,12 +118,12 @@ class ArchiveSource implements Source
     protected function archiveTitle(): string
     {
         $stripPrefix = static fn (): string => '';
-        add_filter('get_the_archive_title_prefix', $stripPrefix);
+        add_filter('get_the_archive_title_prefix', $stripPrefix, PHP_INT_MAX);
 
         try {
-            return wp_strip_all_tags(get_the_archive_title());
+            return Format::text(get_the_archive_title());
         } finally {
-            remove_filter('get_the_archive_title_prefix', $stripPrefix);
+            remove_filter('get_the_archive_title_prefix', $stripPrefix, PHP_INT_MAX);
         }
     }
 
