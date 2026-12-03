@@ -44,7 +44,25 @@ class RankMathProvider extends AbstractProvider
 
         $description = (string) get_post_meta($post->ID, self::POST_DESCRIPTION_KEY, true);
 
-        return $description !== '' ? (string) Helper::replace_vars($description, $post) : '';
+        if ($description === '') {
+            return '';
+        }
+
+        // Rank Math only sets up its variable replacer on `wp` / `admin_enqueue_scripts`,
+        // which never fire on REST requests (like `/wp-json/gds/llms/v1/search`). Ensure
+        // the manager is initialized before calling replace_vars(), and avoid crashing
+        // when Rank Math's container has no variables manager (e.g. incomplete setup).
+        if (function_exists('rank_math')) {
+            $variables = rank_math()->variables ?? null;
+            if (! is_object($variables)) {
+                return $description;
+            }
+            if (method_exists($variables, 'setup')) {
+                $variables->setup();
+            }
+        }
+
+        return (string) Helper::replace_vars($description, $post);
     }
 
     public function sitemapUrl(): string

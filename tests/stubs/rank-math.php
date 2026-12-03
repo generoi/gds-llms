@@ -6,7 +6,25 @@
  */
 
 namespace {
-    class RankMath {}
+    class RankMath
+    {
+        public ?object $variables = null;
+    }
+
+    function rank_math(): RankMath
+    {
+        static $instance = null;
+
+        if ($instance === null) {
+            $instance = new RankMath;
+            $instance->variables = new class
+            {
+                public function setup(): void {}
+            };
+        }
+
+        return $instance;
+    }
 }
 
 namespace RankMath {

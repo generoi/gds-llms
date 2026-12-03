@@ -1,5 +1,17 @@
 {
     "core": null,
     "phpVersion": "8.4",
-    "plugins": ["."]
+    "plugins": [
+        ".",
+        "https://downloads.wordpress.org/plugin/wordpress-seo.latest-stable.zip",
+        "https://downloads.wordpress.org/plugin/seo-by-rank-math.latest-stable.zip",
+        "https://downloads.wordpress.org/plugin/autodescription.latest-stable.zip",
+        "https://downloads.wordpress.org/plugin/relevanssi.latest-stable.zip",
+        "https://downloads.wordpress.org/plugin/woocommerce.latest-stable.zip",
+        "https://downloads.wordpress.org/plugin/polylang.latest-stable.zip"
+    ],
+    "config": {
+        "WP_MEMORY_LIMIT": "512M",
+        "WP_MAX_MEMORY_LIMIT": "512M"
+    }
 }
