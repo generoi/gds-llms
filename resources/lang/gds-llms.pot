@@ -150,3 +150,15 @@ msgstr ""
 #: src/Markdown/Converter.php:278
 msgid "Embedded content"
 msgstr ""
+
+#. translators: 1: search URL, ending in `?q=`, 2: list of language codes
+#: src/Search.php:313
+#, php-format
+msgid "Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language."
+msgstr ""
+
+#. translators: %s: search URL, ending in `?q=`
+#: src/Search.php:315
+#, php-format
+msgid "Search every page at `%s` followed by your query."
+msgstr ""

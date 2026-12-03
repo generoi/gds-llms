@@ -5,6 +5,8 @@ namespace GeneroWP\Llms;
 use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Integrations\RankMath;
+use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\ArchiveSource;
 use GeneroWP\Llms\Markdown\Converter;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
@@ -151,19 +153,15 @@ class Search
         foreach ($response['headers'] as $name => $value) {
             header($name.': '.$value);
         }
-        CacheControl::send();
+        CacheControl::send(CacheControl::searchValue());
 
+        // Tags only: a row per query in sage-cachetags' store would grow it
+        // without limit, so a cache that purges by URL lets these expire.
         if ($response['status'] === 200) {
-            $url = CacheTags::currentUrl(home_url((string) ($_SERVER['REQUEST_URI'] ?? '')));
-
-            // The store's url column is varchar(191): a longer query is left
-            // to the CDN's expiry rather than fail to save.
-            if (strlen($url) <= 191) {
-                CacheTags::send(fn () => [
-                    CoreTags::posts(array_map(fn (WP_Post $post) => $post->ID, $response['posts'])),
-                    CacheTags::anyArchive(self::postTypes()),
-                ], $url);
-            }
+            CacheTags::sendTags(fn () => [
+                CoreTags::posts(array_map(fn (WP_Post $post) => $post->ID, $response['posts'])),
+                CacheTags::anyArchive(self::postTypes()),
+            ]);
         }
 
         echo $response['body'];
@@ -225,7 +223,7 @@ class Search
         }
 
         $posts = $this->results($query, $language);
-        $items = array_map(fn (WP_Post $post) => ArchiveSource::item($post, Markdown::url(get_permalink($post))), $posts);
+        $items = array_map(fn (WP_Post $post) => ArchiveSource::item($post, Markdown::url(get_permalink($post)), self::description($post)), $posts);
         $list = $items ? (new Converter(home_url('/')))->fragment('<ul><li>'.implode('</li><li>', $items).'</li></ul>') : 'No results.';
 
         return [
@@ -283,6 +281,38 @@ class Search
         $types = get_post_types(['public' => true, 'exclude_from_search' => false]);
 
         return array_values(array_filter($types, fn (string $type) => $type !== 'attachment' && is_post_type_viewable($type)));
+    }
+
+    /**
+     * Only what an editor wrote: the excerpt, else the post's own Yoast or
+     * Rank Math meta description, else none. A description generated from
+     * the content would render it, once per result of every query the cache
+     * has not seen.
+     */
+    public static function description(WP_Post $post): string
+    {
+        $description = has_excerpt($post) ? $post->post_excerpt : (Yoast::postDescription($post) ?: RankMath::postDescription($post));
+
+        return Format::truncate(Format::text($description));
+    }
+
+    /**
+     * The intro sentence of llms.txt that points agents here, '' when off.
+     */
+    public static function sentence(): string
+    {
+        if (! self::isEnabled()) {
+            return '';
+        }
+
+        $url = home_url('/'.self::PATH).'?q=';
+        $languages = Polylang::slugs();
+
+        return count($languages) > 1
+            /* translators: 1: search URL, ending in `?q=`, 2: list of language codes */
+            ? sprintf(__('Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language.', 'gds-llms'), $url, wp_sprintf('%l', $languages))
+            /* translators: %s: search URL, ending in `?q=` */
+            : sprintf(__('Search every page at `%s` followed by your query.', 'gds-llms'), $url);
     }
 
     protected function usage(): string

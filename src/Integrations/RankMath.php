@@ -14,6 +14,22 @@ class RankMath
     }
 
     /**
+     * The meta description an editor wrote on the post itself, its variables
+     * replaced; '' without one. Not the post type's template, which would
+     * describe it from its content.
+     */
+    public static function postDescription(WP_Post $post): string
+    {
+        if (! self::isActive()) {
+            return '';
+        }
+
+        $description = (string) get_post_meta($post->ID, 'rank_math_description', true);
+
+        return $description !== '' && method_exists(Helper::class, 'replace_vars') ? (string) Helper::replace_vars($description, $post) : $description;
+    }
+
+    /**
      * Whether a post or term is set to noindex, on itself or by the default
      * for its type or taxonomy.
      */

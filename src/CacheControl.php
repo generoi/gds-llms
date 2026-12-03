@@ -18,9 +18,19 @@ class CacheControl
      */
     public const DEFAULT = 'public, max-age=0, s-maxage=3600';
 
-    public static function send(): void
+    /**
+     * Search results: one cached response per query. sage-cachetags does not
+     * store their URLs, so a cache that only purges by URL -- Kinsta's page
+     * cache -- can only let them expire.
+     */
+    public const SEARCH = 'public, max-age=0, s-maxage=300';
+
+    /**
+     * @param  string|null  $value  the policy to send, value()'s by default
+     */
+    public static function send(?string $value = null): void
     {
-        if (($value = self::value()) !== '' && ! self::isSet()) {
+        if (($value ??= self::value()) !== '' && ! self::isSet()) {
             header('Cache-Control: '.$value);
         }
     }
@@ -41,6 +51,23 @@ class CacheControl
          * @param  string  $value
          */
         return (string) apply_filters('gds/llms/cache_control', self::DEFAULT);
+    }
+
+    /**
+     * The policy for search results, '' for a response that must not be shared.
+     */
+    public static function searchValue(): string
+    {
+        if (is_user_logged_in() || is_preview()) {
+            return '';
+        }
+
+        /**
+         * Cache-Control for search results. Return '' to send none.
+         *
+         * @param  string  $value
+         */
+        return (string) apply_filters('gds/llms/search_cache_control', self::SEARCH);
     }
 
     protected static function isSet(): bool
