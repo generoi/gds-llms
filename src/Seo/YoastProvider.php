@@ -34,13 +34,15 @@ class YoastProvider extends AbstractProvider
             return '';
         }
 
-        $meta = YoastSEO()->meta->for_post($postId);
+        return $this->withFreshUnsavedMeta(function () use ($postId): ?string {
+            $meta = YoastSEO()->meta->for_post($postId);
 
-        if (! is_object($meta) || $this->isMetaNoindex($meta)) {
-            return null;
-        }
+            if (! is_object($meta) || $this->isMetaNoindex($meta)) {
+                return null;
+            }
 
-        return empty($meta->description) ? '' : (string) $meta->description;
+            return empty($meta->description) ? '' : (string) $meta->description;
+        });
     }
 
     /**
@@ -79,11 +81,13 @@ class YoastProvider extends AbstractProvider
             return false;
         }
 
-        $meta = $object instanceof WP_Post
-            ? YoastSEO()->meta->for_post($object->ID)
-            : YoastSEO()->meta->for_term($object->term_id);
+        return $this->withFreshUnsavedMeta(function () use ($object): bool {
+            $meta = $object instanceof WP_Post
+                ? YoastSEO()->meta->for_post($object->ID)
+                : YoastSEO()->meta->for_term($object->term_id);
 
-        return is_object($meta) && $this->isMetaNoindex($meta);
+            return is_object($meta) && $this->isMetaNoindex($meta);
+        });
     }
 
     /**
@@ -120,24 +124,67 @@ class YoastProvider extends AbstractProvider
      */
     public function head(?WP_Post $post = null): ?array
     {
-        $meta = false;
-
-        if ($this->isActive()) {
-            $meta = $post ? YoastSEO()->meta->for_post($post->ID) : YoastSEO()->meta->for_home_page();
-        }
-
-        if (! $meta) {
+        if (! $this->isActive()) {
             return null;
         }
 
-        $images = $meta->open_graph_images;
+        return $this->withFreshUnsavedMeta(function () use ($post): ?array {
+            $meta = $post ? YoastSEO()->meta->for_post($post->ID) : YoastSEO()->meta->for_home_page();
 
-        return [
-            'title' => (string) ($meta->title ?: ''),
-            'description' => (string) ($meta->description ?: ''),
-            'image' => $images ? (string) (reset($images)['url'] ?? '') : '',
-            'schema' => (array) $meta->schema,
-        ];
+            if (! $meta) {
+                return null;
+            }
+
+            $images = $meta->open_graph_images;
+
+            return [
+                'title' => (string) ($meta->title ?: ''),
+                'description' => (string) ($meta->description ?: ''),
+                'image' => $images ? (string) (reset($images)['url'] ?? '') : '',
+                'schema' => (array) $meta->schema,
+            ];
+        });
+    }
+
+    /**
+     * Run a Yoast meta lookup with the unsaved-indexable memoizer slot (`0`)
+     * cleared before and after.
+     *
+     * On non-production sites (or for posts Yoast has not persisted to
+     * `wp_yoast_indexable`), `$indexable->id` is null, so Yoast's
+     * Meta_Tags_Context_Memoizer and Presentation_Memoizer both cache under
+     * `(int) null === 0` and return the first queried object's meta and
+     * indexable for every subsequent `for_post()` / `for_term()` /
+     * `for_home_page()` call. Clearing slot `0` leaves saved indexables
+     * (`id >= 1`) cached while isolating unsaved ones.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $read
+     * @return T
+     */
+    protected function withFreshUnsavedMeta(callable $read): mixed
+    {
+        $this->clearUnsavedMemoizer();
+
+        try {
+            return $read();
+        } finally {
+            $this->clearUnsavedMemoizer();
+        }
+    }
+
+    protected function clearUnsavedMemoizer(): void
+    {
+        $class = 'Yoast\\WP\\SEO\\Memoizers\\Meta_Tags_Context_Memoizer';
+        if (! class_exists($class) || ! isset(YoastSEO()->classes)) {
+            return;
+        }
+
+        $memoizer = YoastSEO()->classes->get($class);
+        if (is_object($memoizer) && method_exists($memoizer, 'clear')) {
+            $memoizer->clear(0);
+        }
     }
 
     /**
