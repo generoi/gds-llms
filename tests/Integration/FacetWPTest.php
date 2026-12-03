@@ -221,6 +221,13 @@ class FacetWPTest extends WP_UnitTestCase
             protected function sendHeaders(string $markdown, string $canonical): void {}
         };
 
+        // WordPress core still hooks deprecated the_block_template_skip_link on
+        // wp_footer, which makes WP_UnitTestCase fail on the deprecation notice.
+        $skipLinkPriority = has_action('wp_footer', 'the_block_template_skip_link');
+        if (is_int($skipLinkPriority)) {
+            remove_action('wp_footer', 'the_block_template_skip_link', $skipLinkPriority);
+        }
+
         try {
             ob_start();
             $endpoint->start();
@@ -229,6 +236,9 @@ class FacetWPTest extends WP_UnitTestCase
             ob_end_flush();
             $markdown = (string) ob_get_clean();
         } finally {
+            if (is_int($skipLinkPriority)) {
+                add_action('wp_footer', 'the_block_template_skip_link', $skipLinkPriority);
+            }
             remove_filter('gds/llms/markdown_mode', $mode);
             remove_filter('facetwp_facet_html', $bufferingFilter);
         }
