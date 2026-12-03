@@ -186,9 +186,61 @@ class ListingsTest extends WP_UnitTestCase
         $markdown = $this->markdown();
 
         $this->assertTrue((new Markdown)->isAvailable());
-        $this->assertStringContainsString('# Category: News', $markdown);
+        $this->assertStringContainsString('title: "News"', $markdown);
+        $this->assertStringContainsString('# News', $markdown);
+        $this->assertStringNotContainsString('Category:', $markdown);
         $this->assertStringContainsString('2 results.', $markdown);
         $this->assertStringContainsString('- [Pumps arrive]('.get_permalink($first).') ('.get_the_date('Y-m-d', $first).'): New hand pumps in stock.', $markdown);
+    }
+
+    public function test_a_taxonomy_term_archive_omits_its_taxonomy_prefix(): void
+    {
+        register_taxonomy('product_cat', 'post', [
+            'public' => true,
+            'labels' => ['singular_name' => 'Product category'],
+        ]);
+        flush_rewrite_rules();
+
+        try {
+            $term = self::factory()->term->create(['taxonomy' => 'product_cat', 'name' => 'Indoor sensors']);
+            $post = self::factory()->post->create(['post_title' => 'Temp sensor']);
+            wp_set_object_terms($post, [$term], 'product_cat');
+
+            $this->go_to(get_term_link($term, 'product_cat'));
+            $markdown = $this->markdown();
+
+            $this->assertStringContainsString('title: "Indoor sensors"', $markdown);
+            $this->assertStringContainsString('# Indoor sensors', $markdown);
+            $this->assertStringNotContainsString('Product category:', $markdown);
+            $this->assertStringContainsString('Product category:', get_the_archive_title());
+        } finally {
+            unregister_taxonomy('product_cat');
+            flush_rewrite_rules();
+        }
+    }
+
+    public function test_a_post_type_archive_omits_its_archives_prefix(): void
+    {
+        register_post_type('machine', [
+            'public' => true,
+            'has_archive' => true,
+            'labels' => ['name' => 'Machines'],
+        ]);
+        flush_rewrite_rules();
+
+        try {
+            self::factory()->post->create(['post_type' => 'machine', 'post_title' => 'Hydraulic pump']);
+
+            $this->go_to(get_post_type_archive_link('machine'));
+            $markdown = $this->markdown();
+
+            $this->assertStringContainsString('title: "Machines"', $markdown);
+            $this->assertStringContainsString('# Machines', $markdown);
+            $this->assertStringNotContainsString('Archives:', $markdown);
+        } finally {
+            unregister_post_type('machine');
+            flush_rewrite_rules();
+        }
     }
 
     public function test_listing_items_are_filterable(): void
