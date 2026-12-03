@@ -119,7 +119,7 @@ class Catalogue
         return sprintf(
             /* translators: 1: number of products, 2: list of category links */
             _n('The %1$s product is organised under %2$s.', 'The %1$s products are organised under %2$s.', $count, 'gds-llms'),
-            number_format_i18n($count),
+            Format::number($count),
             // Core's translated list separators: "a, b, and c".
             wp_sprintf('%l', $links),
         );

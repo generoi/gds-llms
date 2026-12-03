@@ -2,6 +2,7 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
+use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\Kinsta;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\LlmsTxt\Endpoint as LlmsTxt;
@@ -879,6 +880,20 @@ class LlmsTxtTest extends WP_UnitTestCase
         $this->go_to(add_query_arg(LlmsTxt::QUERY_VAR, '1', get_permalink($page)));
 
         $this->assertFalse((new LlmsTxt)->isRequested());
+    }
+
+    public function test_number_formatting_decodes_html_nbsp_thousands_separator(): void
+    {
+        global $wp_locale;
+        $previous = $wp_locale->number_format['thousands_sep'] ?? ',';
+        $wp_locale->number_format['thousands_sep'] = '&nbsp;';
+
+        try {
+            $this->assertSame('3 564', Format::number(3564));
+            $this->assertSame('3 564 results.', Format::resultCount(3564, 1, 1));
+        } finally {
+            $wp_locale->number_format['thousands_sep'] = $previous;
+        }
     }
 
     /**
