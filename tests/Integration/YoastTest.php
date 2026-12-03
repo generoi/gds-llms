@@ -114,4 +114,63 @@ class YoastTest extends WP_UnitTestCase
         $this->assertTrue((new Endpoint)->isAvailable());
         $this->assertSame('', (new Endpoint)->alternateUrl());
     }
+
+    public function test_discouraging_search_engines_site_wide_does_not_treat_every_object_as_noindex(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        update_option('blog_public', '0');
+
+        $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
+        $GLOBALS['yoast_post_descriptions'] = [$front => 'Acme, from the front page meta.'];
+
+        register_nav_menus(['primary_navigation' => 'Primary']);
+        $menu = wp_create_nav_menu('Primary');
+        $listed = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'About']);
+        $hidden = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Thank you']);
+        $term = self::factory()->category->create(['name' => 'Guides']);
+        self::factory()->post->create(['post_category' => [$term]]);
+
+        foreach ([['post_type', 'page', $listed], ['post_type', 'page', $hidden], ['taxonomy', 'category', $term]] as [$type, $object, $id]) {
+            wp_update_nav_menu_item($menu, 0, ['menu-item-type' => $type, 'menu-item-object' => $object, 'menu-item-object-id' => $id, 'menu-item-status' => 'publish']);
+        }
+        set_theme_mod('nav_menu_locations', ['primary_navigation' => $menu]);
+        add_filter('gds/llms_txt/taxonomies', fn () => ['category']);
+        $GLOBALS['yoast_noindex'] = [$hidden];
+
+        // Confirm the stub mirrors Yoast's Indexing_Controls forcing robots to noindex.
+        $this->assertSame('noindex', YoastSEO()->meta->for_post($listed)->robots['index']);
+
+        $document = (new Document)->document('');
+        $this->assertSame('Acme, from the front page meta.', $document['summary']);
+
+        $built = (new Document)->build('');
+        $this->assertStringContainsString('[About]', $built);
+        $this->assertStringContainsString('[Guides]', $built);
+        $this->assertStringNotContainsString('Thank you', $built);
+
+        $this->go_to(get_permalink($listed));
+        $this->assertNotSame('', (new Endpoint)->alternateUrl());
+
+        $this->go_to(get_permalink($hidden));
+        $this->assertSame('', (new Endpoint)->alternateUrl());
+    }
+
+    public function test_post_type_and_taxonomy_noindex_defaults_and_private_posts_are_respected(): void
+    {
+        $page = self::factory()->post->create_and_get(['post_type' => 'page', 'post_title' => 'Defaulted']);
+        $forced = self::factory()->post->create_and_get(['post_type' => 'page', 'post_title' => 'Forced']);
+        $private = self::factory()->post->create_and_get(['post_type' => 'post', 'post_title' => 'Private', 'post_status' => 'private']);
+        $term = self::factory()->category->create_and_get(['name' => 'Internal']);
+
+        $GLOBALS['yoast_noindex_post_types'] = ['page'];
+        $GLOBALS['yoast_force_index'] = [$forced->ID];
+        $GLOBALS['yoast_noindex_taxonomies'] = ['category'];
+
+        $this->assertTrue(Endpoint::isNoindex($page));
+        $this->assertFalse(Endpoint::isNoindex($forced));
+        $this->assertTrue(Endpoint::isNoindex($private));
+        $this->assertTrue(Endpoint::isNoindex($term));
+    }
 }
