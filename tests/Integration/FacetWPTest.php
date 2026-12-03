@@ -4,6 +4,9 @@ namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\Integrations\FacetWP;
 use GeneroWP\Llms\Markdown\Listings;
+use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Search\FacetWPProvider;
+use WP_Query;
 use WP_UnitTestCase;
 
 /**
@@ -42,6 +45,8 @@ class FacetWPTest extends WP_UnitTestCase
     {
         // Other tests render content with FWP() defined; an empty page has no facets to fill.
         FWP()->display->active_facets = [];
+        FWP()->facet->query = null;
+        FWP()->facet->lastParams = null;
 
         parent::tear_down();
     }
@@ -112,13 +117,13 @@ class FacetWPTest extends WP_UnitTestCase
 
     public function test_markdown_lists_up_to_a_hundred_results_per_page(): void
     {
-        $listing = new \WP_Query;
+        $listing = new WP_Query;
         $listing->set('facetwp', true);
         $listing->set('posts_per_page', 8);
-        $long = new \WP_Query;
+        $long = new WP_Query;
         $long->set('facetwp', true);
         $long->set('posts_per_page', 200);
-        $other = new \WP_Query;
+        $other = new WP_Query;
         $other->set('posts_per_page', 8);
 
         foreach ([$listing, $long, $other] as $query) {
@@ -156,5 +161,57 @@ class FacetWPTest extends WP_UnitTestCase
         FWP()->display->active_facets = [];
 
         $this->assertSame($this->page(), FacetWP::fill($this->page(), 'https://example.com/references/'));
+    }
+
+    public function test_facetwp_search_provider_derives_filters_and_renders_refinement_facets(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        $post = self::factory()->post->create_and_get(['post_title' => 'Health Case', 'post_excerpt' => 'Case summary.']);
+
+        FWP()->helper->facets = [
+            'search' => ['type' => 'search', 'label' => 'Search'],
+            'industries' => ['type' => 'dropdown', 'label' => 'Industries'],
+            'price' => ['type' => 'slider', 'label' => 'Price'],
+        ];
+
+        $query = new WP_Query;
+        $query->posts = [$post];
+        $query->found_posts = 6;
+        FWP()->facet->query = $query;
+        FWP()->facet->output = [
+            'facets' => [
+                'industries' => '<select class="facetwp-dropdown"><option value="">All</option><option value="health">Health (6)</option><option value="food">Food (2)</option></select>',
+            ],
+            'settings' => [
+                'labels' => ['industries' => 'Industries'],
+                'pager' => ['page' => 1, 'total_rows' => 6, 'total_pages' => 1],
+            ],
+        ];
+
+        $provider = FacetWPProvider::make(
+            facets: ['industries', 'price'],
+            searchFacet: 'search',
+            queryArgs: ['post_type' => 'post'],
+            paramMap: ['industry' => 'industries'],
+        );
+
+        $filterNames = array_map(fn ($f) => $f->name, $provider->filters());
+        $this->assertSame(['industry', 'price'], $filterNames);
+
+        $response = (new Search)->handle(['q' => 'case', 'industry' => 'health', 'price' => '100,500'], $provider);
+
+        $this->assertSame(200, $response['status']);
+        $facetsByName = [];
+        foreach (FWP()->facet->lastParams['facets'] as $entry) {
+            $facetsByName[$entry['facet_name']] = $entry['selected_values'];
+        }
+        $this->assertSame('case', $facetsByName['search']);
+        $this->assertSame(['health'], $facetsByName['industries']);
+        $this->assertSame(['100', '500'], $facetsByName['price']);
+        $this->assertStringContainsString('[Health Case]('.get_permalink($post).')', $response['body']);
+        $this->assertStringContainsString('## Refine search', $response['body']);
+        $this->assertStringContainsString('**Industries:**', $response['body']);
+        $this->assertStringContainsString('[Health (6)](', $response['body']);
+        $this->assertStringContainsString('industry=food', $response['body']);
     }
 }

@@ -8,9 +8,35 @@ use WP_Term;
 
 class RankMath
 {
+    public static function register(): void
+    {
+        add_filter('gds/llms/search_result_description', [self::class, 'searchDescription'], 15, 2);
+    }
+
+    public static function searchDescription(string $description, WP_Post $post): string
+    {
+        return $description !== '' ? $description : self::postDescription($post);
+    }
+
     public static function isActive(): bool
     {
         return class_exists('RankMath', false);
+    }
+
+    /**
+     * The meta description an editor wrote on the post itself, its variables
+     * replaced; '' without one. Not the post type's template, which would
+     * describe it from its content.
+     */
+    public static function postDescription(WP_Post $post): string
+    {
+        if (! self::isActive()) {
+            return '';
+        }
+
+        $description = (string) get_post_meta($post->ID, 'rank_math_description', true);
+
+        return $description !== '' ? (string) Helper::replace_vars($description, $post) : '';
     }
 
     /**

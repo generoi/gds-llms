@@ -1,6 +1,6 @@
 # gds-llms
 
-Serves `/llms.txt` and a markdown version of every page for language models. A plugin with no settings: activate it and both are live.
+Serves `/llms.txt`, a markdown version of every page and a site search for language models. A plugin with no settings: activate it and all three are live.
 
 ## What it serves
 
@@ -27,6 +27,19 @@ Both responses carry `X-Robots-Tag: noindex`, and the same policy as `Content-Si
 
 Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carousels) has no HTML to convert, so it is missing from the markdown.
 
+**Search for agents** follows Cloudflare's [Search for Agents](https://developers.cloudflare.com/ai-search/how-to/search-for-agents/): `GET /.well-known/search?q={query}` answers with matching pages as `text/markdown`, under a `# Search results for: "<query>"` heading and with an `Accept-Query` header, which is how agents and Cloudflare's [agent-readiness scanner](https://isitagentready.com/) tell search results from an ordinary page. Transport and Markdown formatting are separated from retrieval through `Search\Provider`:
+
+- **Providers**: uses **Relevanssi** (`Search\RelevanssiProvider`, registered by `Integrations\Relevanssi`) automatically when Relevanssi is active -- preserving the site's index, stemming, synonyms, ACF/PDF fields and query-matched snippets -- and otherwise falls back to **WordPress** (`Search\WordPressProvider`). Stores that want a product-only search endpoint can opt into `Search\WooCommerceProvider` (which also uses Relevanssi when active and matches exact SKUs on `q`). Sites using **FacetWP** can wire `Search\FacetWPProvider` to expose selected facets with live refinement counts; sites that mix engines per content type can compose them with `Search\RouterProvider`; sites using external engines (AddSearch, Cloudflare AI Search, Typesense, UCP) can register their own `Search\Provider` via `gds/llms/search_provider` or disable the endpoint with `gds/llms/search_enabled`.
+- **Filters & browsing**: accepts `type`, `category`, `tag`, `after`, `before`, `sort` (`relevance`, `date`), `page`, `lang` (when Polylang is active), and -- via `Integrations\WooCommerce` on both `WordPressProvider` and `RelevanssiProvider` -- `product_cat`, `product_tag`, `product_brand`, global product attributes (`pa_*`), `sku`, `min_price`, `max_price`, `in_stock`, `on_sale`, `featured`, `min_rating`, plus `price_asc`/`price_desc`/`popularity`/`rating` sorting and WooCommerce's catalog visibility & hide-out-of-stock rules. Filter-only requests without `q` (`/.well-known/search?type=product&max_price=2000`) are supported; requests with neither `q` nor any filter, or with an invalid or contradictory parameter, return `400` with a Markdown parameter reference (including post-type scope and example top-level taxonomy slugs). Custom filters can use `Search\Filter` factories (with optional `postTypes` scoping) or implement `Search\FilterContract` / `Search\QueryFilter`.
+- **Results**: 10 per page by default (`gds/llms/search_per_page`), with `X-Markdown-Tokens` header, total count, pagination links, each item's page and markdown links, article date, product price/availability/SKU, and snippet (Relevanssi's matched excerpt, else the post's hand-written excerpt or Yoast/Rank Math meta description -- `the_content` is never rendered). An HTTP `QUERY` request with a plain-text query or JSON body (`{"q": "...", "type": "product"}`) is answered the same. Like the markdown it is answered last on `template_redirect`, so a login wall stops it too.
+- **WP-CLI diagnostics**: `wp gds-llms search --info` prints the active provider, filters, sorts, cache state and `agent:instructions`; `wp gds-llms search "query" --filter=type=product,in_stock=true --sort=price_asc` runs a query through the endpoint pipeline directly.
+- **Languages**: only at the site's root, and with Polylang it searches every language by default (decided: an agent reads the endpoint off any page and should not have to swap a prefix), unless `lang` names one (`/.well-known/search?q=pumps&lang=fi`); a language the site does not have is a 400. Each result's URL carries its language. `/fi/.well-known/search` is not served.
+- **Advertised** in every HTML page's `<head>` as `agent:instructions`, `agent:endpoint`, `agent:method` and `agent:documentation` meta tags, and in the markdown's frontmatter as an `agent:` block with the same entries -- derived from the active provider's capabilities and filters. llms.txt says so in its intro (`search`), with the `lang` parameter where there are several languages.
+- **Caching**: `public, max-age=0, s-maxage=300` (`gds/llms/search_cache_control`), with `X-Robots-Tag: noindex`: a CDN caches each URL -- each query -- for five minutes. With sage-cachetags the response carries the listed posts' surrogate keys and one for any change to a searchable post type, so a CDN purging by tag drops it on an edit. Its URL is not stored in sage-cachetags' table, where one row per query would grow without limit, so a cache that only purges by URL, Kinsta's page cache, serves it at most five minutes stale. When a persistent external object cache (Redis/Memcached) is active, anonymous responses are also cached in memory for five minutes (`gds/llms/search_object_cache_ttl`) under a normalized canonical key (case-insensitive query, sorted filters, tracking parameters dropped, shared across `GET` and `QUERY`), invalidated in O(1) via a generation counter when viewable posts change.
+- Nothing is logged; the web server's access log records the URL, query included, as it does for the site's own search page.
+
+Web servers that deny dot-paths need `/.well-known/` let through to WordPress; WordPress' own nginx and Apache rules do.
+
 ## Filters
 
 | Filter | Default | Use |
@@ -34,7 +47,7 @@ Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carouse
 | `gds/llms_txt/menus` | every location with a menu assigned, `primary_navigation` first | Drop a location that should not be listed, such as an intranet menu. The first entry is treated as the primary navigation. |
 | `gds/llms_txt/menu_items` | the menu's `wp_get_nav_menu_items()` | Replace an item a menu plugin renders itself, such as a mega menu panel, with the items it stands for. Gets the menu location. Polylang's language switcher is skipped either way. |
 | `gds/llms_txt/taxonomies` | `['product_cat']` | Add a site's own product taxonomy. |
-| `gds/llms_txt/document` | the built document | Everything else: `title`, `summary`, `intro` (sentences keyed `language`, `translations`, `markdown`, `commerce`, `catalogue`, `network`), `links` (header links) and `sections` (`heading`, `lines`). |
+| `gds/llms_txt/document` | the built document | Everything else: `title`, `summary`, `intro` (sentences keyed `language`, `translations`, `markdown`, `search`, `commerce`, `catalogue`, `network`), `links` (header links) and `sections` (`heading`, `lines`). |
 | `gds/llms_txt/network` | `false` | On a multisite, return `true` to link the network's other sites ("Related sites: …"), for sister sites a reader should know about. |
 | `gds/llms/ai_policy` | `true` for each of `search`, `ai-input`, `ai-train`; `false` when the site discourages search engines | Decline a use: `ai-train` for model training, `ai-input` for AI search and answers to users' questions. |
 | `gds/llms/markdown_mode` | `content` | `page` for sites whose templates draw content from post meta, or gate content behind a login form in the template. |
@@ -47,11 +60,29 @@ Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carouse
 | `gds/llms_txt/organization` | the Organization in Yoast's home page schema | The Organization printed once in llms.txt and left out of pages. Return `[]` to print none and leave the pages' as they are. |
 | `gds/llms/markdown_json_ld` | the page's JSON-LD blocks, decoded and trimmed | The JSON-LD appended to the markdown. Return `false` to leave it out (`add_filter('gds/llms/markdown_json_ld', '__return_false')`), or only the blocks or nodes to keep. Gets the page's URL. |
 | `gds/llms/markdown_listing` | `null` | In `content` mode, the `WP_Query` arguments of what a page lists beneath its content when its template renders the listing (`['post_type' => 'case']`). Gets the page's `WP_Post`. |
-| `gds/llms/markdown_listing_item` | link, article date, product price, description | In a listing this package builds (archives in `content` mode), one post's line as HTML: add its author or a field. Gets the `WP_Post`. |
+| `gds/llms/markdown_listing_item` | link, article date, product price, description | In a listing this package builds (archives in `content` mode, search results), one post's line as HTML: add its author or a field. Gets the `WP_Post`. |
 | `gds/llms/markdown_per_page` | 100, or the listing's own size where larger or unlimited | Results per markdown page of a listing; for an archive, how many it may have to come whole on its first page. Gets the listing's `WP_Query`, or the Query Loop block. Return the size it has on the HTML page to leave it as it is. |
 | `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
 | `gds/llms/markdown_noindex` | `true` | Return `false` to serve no markdown at all for a post or term archive set to noindex. Gets the `WP_Post` or `WP_Term`. |
 | `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt and markdown responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
+| `gds/llms/search_enabled` | `true` | Return `false` to answer no `/.well-known/search` and advertise none. |
+| `gds/llms/search_provider` | `RelevanssiProvider` when Relevanssi is active, else `WordPressProvider` | Return a `Search\Provider` (`WooCommerceProvider`, `FacetWPProvider`, or a custom provider for AddSearch, Cloudflare AI Search, etc.). |
+| `gds/llms/search_post_types` | public, viewable types not excluded from search (excluding `attachment`) | Restrict or reorder searchable post types (e.g. drop `product` when WooCommerce UCP handles product discovery). |
+| `gds/llms/search_filters` | `type`, `category`, `tag`, `after`, `before`, plus Polylang `lang` and WooCommerce filters where active | Add custom `Search\FilterContract` / `Search\QueryFilter` definitions or remove defaults. Gets the `Search\Provider`. |
+| `gds/llms/search_sorts` | `relevance`, `date`, plus WooCommerce sorts where active | Add or remove supported `sort` keys. Gets the `Search\Provider`. |
+| `gds/llms/search_query_args` | built `WP_Query` args | Adjust `WP_Query` arguments before execution (gets `Search\Request` and `Search\Provider`). |
+| `gds/llms/search_woocommerce_attributes` | `[]` | Opt in to global WooCommerce `pa_*` attribute taxonomies as search filters (`['pa_brand' => 'Brand']`). |
+| `gds/llms/search_result` | `Search\Result` built from a `WP_Post` | Enrich a result's snippet, language or display `$meta` badges. Gets the `WP_Post`. |
+| `gds/llms/search_result_description` | the post's excerpt, else Yoast/Rank Math meta description | Override or supply a fallback snippet for a post-backed result. Gets the `WP_Post`. |
+| `gds/llms/search_post_visible` | not set to noindex by Yoast or Rank Math | Return `false` to exclude a post from search results. Gets the `WP_Post`. |
+| `gds/llms/search_facets` | the provider's `Search\Facet[]` | Add refinement facets rendered under `## Refine search` for any provider (not only FacetWP). |
+| `gds/llms/search_supports_natural_language` | `$provider->supportsNaturalLanguage()` | Return `true` when semantic / natural-language query handling is layered onto any provider. |
+| `gds/llms/search_advertisement` | `instructions`, `endpoint`, `method`, `documentation` | Customize the `agent:*` HTML meta tags and markdown frontmatter block. |
+| `gds/llms/search_per_page` | 10 | How many results a search page answers with, at most 100. |
+| `gds/llms/search_max_page` | 20 | Maximum `page` number accepted (prevents deep SQL offset scans). |
+| `gds/llms/search_facet_limit` | 20 | Maximum refinement choices rendered per facet under `## Refine search`. |
+| `gds/llms/search_object_cache_ttl` | 300 | External object-cache (Redis/Memcached) TTL in seconds for anonymous search responses; return `0` to disable. Never writes to `wp_options`. |
+| `gds/llms/search_cache_control` | `public, max-age=0, s-maxage=300` | `Cache-Control` for search results, never sent to logged-in users. Short because a cache purging by URL can only let them expire. Return `''` to send none. |
 
 ```php
 // What the business does, which nothing on the site states in one sentence.
@@ -79,6 +110,32 @@ add_filter('gds/llms/markdown_mode', fn () => 'page');
 // Or, staying in content mode: intranet pages are gated by their template.
 add_filter('gds/llms/markdown_available', fn (bool $available, mixed $object) => $available
     && ! ($object instanceof WP_Post && get_page_template_slug($object) === 'template-intra.php'), 10, 2);
+
+// Add a custom brand taxonomy filter to /.well-known/search.
+add_filter('gds/llms/search_filters', function (array $filters): array {
+    $filters[] = GeneroWP\Llms\Search\Filter::taxonomy('product_brand', 'brand', 'Brand');
+
+    return $filters;
+});
+
+// Or use a product-only WooCommerce search provider (with Relevanssi + SKU support).
+add_filter('gds/llms/search_provider', fn () => new GeneroWP\Llms\Search\WooCommerceProvider);
+
+// Or back /.well-known/search with FacetWP facets and live refinement counts.
+add_filter('gds/llms/search_provider', fn () => GeneroWP\Llms\Search\FacetWPProvider::make(
+    facets: ['product_cat', 'brand', 'price'],
+    searchFacet: 'search',
+    queryArgs: ['post_type' => 'product'],
+));
+
+// Or compose providers per post type (e.g. FacetWP for cases, WooCommerce for products).
+add_filter('gds/llms/search_provider', fn () => new GeneroWP\Llms\Search\RouterProvider(
+    default: new GeneroWP\Llms\Search\RelevanssiProvider,
+    byType: [
+        'product' => new GeneroWP\Llms\Search\WooCommerceProvider,
+        'case' => GeneroWP\Llms\Search\FacetWPProvider::make(facets: ['industry'], queryArgs: ['post_type' => 'case']),
+    ],
+));
 ```
 
 ## Coexistence

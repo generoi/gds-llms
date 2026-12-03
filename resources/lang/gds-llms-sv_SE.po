@@ -155,3 +155,14 @@ msgstr "Inbäddat: %s"
 #: src/Markdown/Converter.php:327
 msgid "Embedded content"
 msgstr "Inbäddat innehåll"
+#. translators: 1: search URL, ending in `?q=`, 2: list of language codes
+#: src/Search.php:313
+#, php-format
+msgid "Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language."
+msgstr "Sök på alla sidor, på alla språk, på `%1$s` följt av din sökning; lägg till `&lang=` och en av %2$s för ett språk."
+
+#. translators: %s: search URL, ending in `?q=`
+#: src/Search.php:315
+#, php-format
+msgid "Search every page at `%s` followed by your query."
+msgstr "Sök på alla sidor på `%s` följt av din sökning."

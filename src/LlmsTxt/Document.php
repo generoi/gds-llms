@@ -10,6 +10,7 @@ use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\JsonLd;
 use GeneroWP\Llms\Post;
+use GeneroWP\Llms\Search\Endpoint as Search;
 use WP_Post;
 
 /**
@@ -272,6 +273,7 @@ class Document
             'language' => sprintf(__('Written in %s.', 'gds-llms'), Polylang::languageName($language)),
             'translations' => $this->translationsSentence($language),
             'markdown' => $this->markdownSentence(),
+            'search' => Search::sentence(),
             'commerce' => WooCommerce::commerceSentence(),
             'catalogue' => $this->catalogue->sentence(),
             /**

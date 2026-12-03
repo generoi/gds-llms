@@ -37,10 +37,19 @@ class Plugin
         Integrations\GravityForms::register();
         Integrations\WooCommerce::register();
         Integrations\GeneroCmp::register();
+        Integrations\Polylang::register();
+        Integrations\Relevanssi::register();
+        Integrations\Yoast::register();
+        Integrations\RankMath::register();
 
         (new LlmsTxt\Endpoint)->register();
         (new Markdown\Endpoint)->register();
         (new Robots)->register();
+        (new Search\Endpoint)->register();
+
+        if (defined('WP_CLI') && WP_CLI) {
+            Cli::register();
+        }
     }
 
     /**

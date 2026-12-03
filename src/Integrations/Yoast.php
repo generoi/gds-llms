@@ -7,6 +7,16 @@ use WP_Term;
 
 class Yoast
 {
+    public static function register(): void
+    {
+        add_filter('gds/llms/search_result_description', [self::class, 'searchDescription'], 10, 2);
+    }
+
+    public static function searchDescription(string $description, WP_Post $post): string
+    {
+        return $description !== '' ? $description : self::postDescription($post);
+    }
+
     public static function isActive(): bool
     {
         return function_exists('YoastSEO');
@@ -34,6 +44,22 @@ class Yoast
         }
 
         return empty($meta->description) ? '' : (string) $meta->description;
+    }
+
+    /**
+     * The meta description an editor wrote on the post itself, its variables
+     * replaced; '' without one. Not the post type's template, which would
+     * describe it from its content.
+     */
+    public static function postDescription(WP_Post $post): string
+    {
+        if (! self::isActive()) {
+            return '';
+        }
+
+        $description = (string) get_post_meta($post->ID, '_yoast_wpseo_metadesc', true);
+
+        return $description !== '' ? (string) wpseo_replace_vars($description, $post) : '';
     }
 
     /**

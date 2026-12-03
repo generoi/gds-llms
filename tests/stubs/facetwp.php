@@ -19,6 +19,9 @@ class FacetWP_Request
     /** @var array<string, mixed> */
     public $url_vars = [];
 
+    /** @var array<string, mixed>|null */
+    public $query_vars = null;
+
     /**
      * FacetWP's real check also takes the main query of an archive; the fake
      * only honours the `facetwp` flag a listing block sets.
@@ -56,12 +59,23 @@ class FacetWP_Renderer
     /** @var array<string, mixed> */
     public $output = [];
 
+    /** @var WP_Query|null */
+    public $query = null;
+
+    /** @var array<string, mixed>|null */
+    public $query_args = null;
+
+    /** @var array<string, mixed>|null */
+    public $lastParams = null;
+
     /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
     public function render($params)
     {
+        $this->lastParams = $params;
+
         return $this->output;
     }
 }
@@ -97,6 +111,10 @@ class FacetWP
     public FacetWP_Renderer $facet;
 
     public FacetWP_Helper $helper;
+
+    public bool $is_filtered = false;
+
+    public bool $is_modified = false;
 
     public function __construct()
     {

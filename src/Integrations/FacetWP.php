@@ -76,6 +76,58 @@ class FacetWP
     }
 
     /**
+     * Parse rendered FacetWP facet HTML into structured choices with optional counts.
+     *
+     * @return list<array{value: string, label: string, count: ?int, depth: int}>
+     */
+    public static function parseFacetChoices(string $facetHtml): array
+    {
+        $choices = [];
+
+        foreach (Html::parse($facetHtml)->querySelectorAll('option[value]:not([value=""]), [data-value]:not([data-value=""])') as $choice) {
+            $value = (string) ($choice->getAttribute('value') ?: $choice->getAttribute('data-value'));
+            $parts = [];
+            $count = null;
+
+            foreach ($choice->childNodes as $child) {
+                if ($child instanceof Element && $child->classList->contains('facetwp-expand')) {
+                    continue;
+                }
+
+                if ($child instanceof Element && $child->classList->contains('facetwp-counter')) {
+                    if (preg_match('/(\d+)/', $child->textContent, $match)) {
+                        $count = (int) $match[1];
+                    }
+
+                    continue;
+                }
+
+                $parts[] = $child->textContent;
+            }
+
+            $label = Format::text(implode(' ', $parts));
+            if ($count === null && preg_match('/^(.*)\s+\((\d+)\)$/', $label, $match)) {
+                $label = trim($match[1]);
+                $count = (int) $match[2];
+            }
+
+            $depth = 0;
+            for ($parent = $choice->parentElement; $parent; $parent = $parent->parentElement) {
+                $depth += (int) $parent->classList->contains('facetwp-depth');
+            }
+
+            $choices[] = [
+                'value' => $value,
+                'label' => $label,
+                'count' => $count,
+                'depth' => $depth,
+            ];
+        }
+
+        return $choices;
+    }
+
+    /**
      * A facet's choices, read from the HTML FacetWP rendered for it:
      * dropdown `<option>`s, and the `data-value` of checkboxes, radios and
      * the like.

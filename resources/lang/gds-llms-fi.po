@@ -155,3 +155,14 @@ msgstr "Upotettu: %s"
 #: src/Markdown/Converter.php:327
 msgid "Embedded content"
 msgstr "Upotettu sisältö"
+#. translators: 1: search URL, ending in `?q=`, 2: list of language codes
+#: src/Search.php:313
+#, php-format
+msgid "Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language."
+msgstr "Kaikkia sivuja kaikilla kielillä voi hakea osoitteesta `%1$s` hakusanan kanssa; yhden kielen haussa lisää `&lang=` ja jokin näistä: %2$s."
+
+#. translators: %s: search URL, ending in `?q=`
+#: src/Search.php:315
+#, php-format
+msgid "Search every page at `%s` followed by your query."
+msgstr "Kaikkia sivuja voi hakea osoitteesta `%s` hakusanan kanssa."

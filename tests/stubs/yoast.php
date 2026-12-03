@@ -33,3 +33,8 @@ function YoastSEO(): object
         }
     }];
 }
+
+function wpseo_replace_vars(string $string, mixed $args): string
+{
+    return $string;
+}

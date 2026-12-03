@@ -36,14 +36,12 @@ class CacheTags
     }
 
     /**
-     * The URL sage-cachetags stores the current page under. Releases up to
-     * v2.5.3 store the bare path; later ones the query string as well, sorted
-     * and without tracking parameters, so a purge by URL matches the cached
-     * variant.
+     * The URL sage-cachetags stores the current page under (including sorted
+     * query string without tracking parameters).
      */
     public static function currentUrl(string $fallback): string
     {
-        return class_exists(Util::class) ? Util::currentUrl() : $fallback;
+        return class_exists(SageCacheTags::class) ? Util::currentUrl() : $fallback;
     }
 
     /**
@@ -85,6 +83,39 @@ class CacheTags
 
         $cacheTags->save($url);
 
+        self::sendHeaders($cacheTags);
+    }
+
+    /**
+     * The tags as headers only, for a response whose URL is not worth a row
+     * in the store: a search, one per query, which would grow it without
+     * limit. A CDN purging by tag drops it with the posts it lists; a cache
+     * purging by URL only, Kinsta's, waits for it to expire.
+     *
+     * @param  callable(): array<mixed>  $tags  only called when sage-cachetags is running
+     */
+    public static function sendTags(callable $tags): void
+    {
+        $cacheTags = class_exists(SageCacheTags::class) ? SageCacheTags::getInstance() : null;
+
+        if (! $cacheTags) {
+            return;
+        }
+
+        if (! self::isCacheableRequest()) {
+            if (! defined('DONOTCACHEPAGE')) {
+                define('DONOTCACHEPAGE', true);
+            }
+
+            return;
+        }
+
+        $cacheTags->add(SiteTags::sites(), $tags());
+        self::sendHeaders($cacheTags);
+    }
+
+    protected static function sendHeaders(SageCacheTags $cacheTags): void
+    {
         $tagList = $cacheTags->get();
         if (! $tagList) {
             return;
@@ -119,25 +150,27 @@ class CacheTags
     }
 
     /**
-     * Option tags, which sage-cachetags only has after v2.5.3.
-     *
      * @param  string[]  $options
      * @return array<mixed>
      */
     public static function options(array $options): array
     {
-        return method_exists(CoreTags::class, 'option') ? CoreTags::option($options) : [];
+        return class_exists(SageCacheTags::class) ? CoreTags::option($options) : [];
     }
 
     /**
-     * sage-cachetags' own verdict where it has one; it arrived after v2.5.3,
-     * which the fleet runs and which tags every request. Without it, the two
-     * cases that must never reach the edge.
+     * The tags cleared by any change to a post of these types.
+     *
+     * @param  string[]  $postTypes
+     * @return array<mixed>
      */
+    public static function anyArchive(array $postTypes): array
+    {
+        return class_exists(SageCacheTags::class) ? CoreTags::anyArchive($postTypes) : [];
+    }
+
     protected static function isCacheableRequest(): bool
     {
-        return method_exists(Util::class, 'isCacheableRequest')
-            ? Util::isCacheableRequest()
-            : ! is_user_logged_in() && ! is_preview();
+        return Util::isCacheableRequest();
     }
 }
