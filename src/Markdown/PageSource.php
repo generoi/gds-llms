@@ -90,9 +90,19 @@ class PageSource
 
     protected function sendStatus(int $code): void
     {
-        if (! headers_sent()) {
-            http_response_code($code);
+        if (headers_sent()) {
+            return;
         }
+
+        // Send a status line via header() rather than http_response_code($code):
+        // WordPress and Symfony/Acorn already emit header('HTTP/...'), after which
+        // PHP 8.5 raises E_WARNING on http_response_code($code) and ignores it.
+        $protocol = is_string($_SERVER['SERVER_PROTOCOL'] ?? null) && $_SERVER['SERVER_PROTOCOL'] !== ''
+            ? $_SERVER['SERVER_PROTOCOL']
+            : 'HTTP/1.1';
+        $desc = function_exists('get_status_header_desc') ? get_status_header_desc($code) : '';
+
+        header(trim("{$protocol} {$code} {$desc}"), true, $code);
     }
 
     protected function sendHeader(string $header): void
