@@ -4,6 +4,7 @@ namespace GeneroWP\Llms\Seo;
 
 use WP_Post;
 use WP_Term;
+use Yoast\WP\SEO\Surfaces\Values\Meta;
 
 class YoastProvider extends AbstractProvider
 {
@@ -25,8 +26,8 @@ class YoastProvider extends AbstractProvider
      * not be advertised to models either.
      *
      * for_post() is false only without an indexable (an excluded type or
-     * status); a noindexed post has one, and says so in its robots value,
-     * whether set on the post or by its post type's default.
+     * status); a noindexed post has one, which `Robots_Helper::is_indexable()`
+     * resolves from the post's own setting or its post type's default.
      */
     public function description(int $postId): ?string
     {
@@ -36,7 +37,7 @@ class YoastProvider extends AbstractProvider
 
         $meta = YoastSEO()->meta->for_post($postId);
 
-        if ($meta === false || ($meta->robots['index'] ?? '') === 'noindex') {
+        if ($meta === false || $this->isMetaNoindex($meta)) {
             return null;
         }
 
@@ -83,7 +84,25 @@ class YoastProvider extends AbstractProvider
             ? YoastSEO()->meta->for_post($object->ID)
             : YoastSEO()->meta->for_term($object->term_id);
 
-        return $meta && ($meta->robots['index'] ?? '') === 'noindex';
+        return $meta !== false && $this->isMetaNoindex($meta);
+    }
+
+    /**
+     * Whether a Yoast meta object's indexable is set to noindex on itself or by
+     * its post type / taxonomy default.
+     *
+     * Checks `Robots_Helper::is_indexable()` on the indexable rather than
+     * `$meta->robots['index']`, because Yoast's `Indexing_Controls` hooks
+     * `wpseo_robots_array` to force `noindex` on every object whenever
+     * WordPress' site-wide `blog_public` option is `0` (as on non-production
+     * Bedrock environments). Site-wide `blog_public` is handled in
+     * `Robots::policy()`.
+     *
+     * @param  Meta  $meta
+     */
+    protected function isMetaNoindex(object $meta): bool
+    {
+        return ! YoastSEO()->helpers->robots->is_indexable($meta->indexable);
     }
 
     /**

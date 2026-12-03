@@ -5,6 +5,7 @@ namespace GeneroWP\Llms\Tests\Integration;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\Endpoint;
 use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Seo\Seo;
 use WP_UnitTestCase;
 
 /**
@@ -112,6 +113,42 @@ class YoastTest extends WP_UnitTestCase
 
         $GLOBALS['yoast_noindex_terms'] = [$term];
         $this->assertTrue((new Endpoint)->isAvailable());
+        $this->assertSame('', (new Endpoint)->alternateUrl());
+    }
+
+    public function test_blog_public_zero_does_not_treat_all_objects_as_noindex(): void
+    {
+        update_option('blog_public', '0');
+        $this->set_permalink_structure('/%postname%/');
+        register_nav_menus(['primary_navigation' => 'Primary']);
+        $menu = wp_create_nav_menu('Primary');
+
+        $about = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'About']);
+        $hidden = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Thank you']);
+        $term = self::factory()->category->create(['name' => 'News']);
+        self::factory()->post->create(['post_category' => [$term]]);
+
+        $GLOBALS['yoast_descriptions'] = [$about => 'About Acme.'];
+        $GLOBALS['yoast_noindex'] = [$hidden];
+
+        foreach ([['post_type', 'page', $about], ['post_type', 'page', $hidden], ['taxonomy', 'category', $term]] as [$type, $object, $id]) {
+            wp_update_nav_menu_item($menu, 0, ['menu-item-type' => $type, 'menu-item-object' => $object, 'menu-item-object-id' => $id, 'menu-item-status' => 'publish']);
+        }
+        set_theme_mod('nav_menu_locations', ['primary_navigation' => $menu]);
+
+        $this->assertSame('About Acme.', Seo::description($about));
+        $this->assertNull(Seo::description($hidden));
+
+        $document = (new Document)->build('');
+        $this->assertStringContainsString('[About]', $document);
+        $this->assertStringContainsString('About Acme.', $document);
+        $this->assertStringContainsString('[News]', $document);
+        $this->assertStringNotContainsString('Thank you', $document);
+
+        $this->go_to(get_permalink($about));
+        $this->assertNotSame('', (new Endpoint)->alternateUrl());
+
+        $this->go_to(get_permalink($hidden));
         $this->assertSame('', (new Endpoint)->alternateUrl());
     }
 }
