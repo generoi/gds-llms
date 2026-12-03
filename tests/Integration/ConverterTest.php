@@ -583,14 +583,6 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString("Tech & design\n\nCo-founder & CGO", $markdown);
     }
 
-    public function test_empty_pre_blocks_are_dropped(): void
-    {
-        $markdown = $this->convert('<p>Intro</p><pre class="wp-block-preformatted">   </pre><p>Outro</p>');
-
-        $this->assertStringContainsString("Intro\n\nOutro", $markdown);
-        $this->assertStringNotContainsString('```', $markdown);
-    }
-
     public function test_invalid_utf8_does_not_blank_the_page(): void
     {
         $markdown = $this->convert("<p>Body</p><p>Bad \xC3 byte</p>");

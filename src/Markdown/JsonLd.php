@@ -3,8 +3,7 @@
 namespace GeneroWP\Llms\Markdown;
 
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\RankMath;
-use GeneroWP\Llms\Integrations\Yoast;
+use GeneroWP\Llms\Seo\Seo;
 
 /**
  * A page's JSON-LD without what every page of a site repeats: the wrappers
@@ -88,13 +87,13 @@ class JsonLd
      */
     public static function organization(): array
     {
-        // Rank Math's llms.txt replaces ours, so nothing would carry it.
-        if (RankMath::handlesLlmsTxt()) {
+        // When an SEO plugin handles llms.txt itself, nothing would carry it.
+        if (Seo::handlesLlmsTxt()) {
             return [];
         }
 
         $organization = [];
-        foreach (self::nodes([Yoast::head()['schema'] ?? []]) as $node) {
+        foreach (self::nodes([Seo::head()['schema'] ?? []]) as $node) {
             if (in_array('Organization', (array) ($node['@type'] ?? []), true)) {
                 $organization = $node;
                 break;

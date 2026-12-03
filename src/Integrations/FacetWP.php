@@ -39,14 +39,15 @@ class FacetWP
     }
 
     /**
-     * Pre-render active facets during `wp_footer`, while nested output buffers
-     * are still allowed (theme filters like `facetwp_pager_html` may render
-     * Blade views that call `ob_start()`, which PHP forbids inside an output
-     * buffering display handler).
+     * Pre-render active facets during `wp_footer` only when FacetWP's own
+     * preloader (`front_scripts()` at priority 25) did not already populate
+     * `json['preload_data']`. Running here rather than inside PageSource's
+     * output buffer display handler keeps nested `ob_start()` calls (such as
+     * Blade views in `facetwp_pager_html` filters) legal.
      */
     public static function capture(): void
     {
-        if (! self::isActive() || ! FWP()->display->active_facets) {
+        if (! self::isActive() || ! FWP()->display->active_facets || self::preloaded() !== null) {
             return;
         }
 
@@ -56,6 +57,27 @@ class FacetWP
     public static function reset(): void
     {
         self::$captured = null;
+    }
+
+    /**
+     * Facet render output FacetWP already computed for its own preloader on
+     * `wp_footer` (priority 25), if every active facet is present.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected static function preloaded(): ?array
+    {
+        $preload = FWP()->display->json['preload_data'] ?? null;
+
+        if (! is_array($preload) || ! isset($preload['facets']) || ! is_array($preload['facets'])) {
+            return null;
+        }
+
+        if (array_diff_key(FWP()->display->active_facets, $preload['facets']) !== []) {
+            return null;
+        }
+
+        return $preload;
     }
 
     /**
@@ -86,7 +108,7 @@ class FacetWP
                 return $html;
             }
 
-            $output = self::renderActiveFacets();
+            $output = self::preloaded() ?? self::renderActiveFacets();
         }
 
         foreach ($output['facets'] ?? [] as $name => $facetHtml) {

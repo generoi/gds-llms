@@ -187,7 +187,10 @@ class Polylang
             // Without a bundled translation of gds-llms for the current locale,
             // the surrounding sentence stays English ("Written in %s."), so
             // name the language in English too rather than "Written in italiano".
-            $displayLocale = __('Written in %s.', 'gds-llms') === 'Written in %s.' ? 'en' : get_locale();
+            $current = get_locale();
+            $displayLocale = __('Written in %s.', 'gds-llms') !== 'Written in %s.' || str_starts_with($current, 'en')
+                ? $current
+                : 'en';
 
             return locale_get_display_name($locale, $displayLocale) ?: $locale;
         }

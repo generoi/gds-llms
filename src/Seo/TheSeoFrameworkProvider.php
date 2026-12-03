@@ -1,6 +1,6 @@
 <?php
 
-namespace GeneroWP\Llms\Integrations;
+namespace GeneroWP\Llms\Seo;
 
 use WP_Post;
 use WP_Term;
@@ -11,7 +11,7 @@ use WP_Term;
  * ignoring site-wide `blog_public` so staging/local audits still see per-object
  * indexability.
  */
-class TheSeoFramework
+class TheSeoFrameworkProvider extends AbstractProvider
 {
     public const SETTINGS_OPTION = 'autodescription-site-settings';
 
@@ -21,17 +21,7 @@ class TheSeoFramework
 
     public const POST_NOINDEX_KEY = '_genesis_noindex';
 
-    public static function register(): void
-    {
-        add_filter('gds/llms/search_result_description', [self::class, 'searchDescription'], 20, 2);
-    }
-
-    public static function searchDescription(string $description, WP_Post $post): string
-    {
-        return $description !== '' ? $description : self::postDescription($post);
-    }
-
-    public static function isActive(): bool
+    public function isActive(): bool
     {
         return defined('THE_SEO_FRAMEWORK_VERSION');
     }
@@ -40,20 +30,20 @@ class TheSeoFramework
      * The explicit meta description an editor set in The SEO Framework, ''
      * without one, or null when the post is set to noindex.
      */
-    public static function description(int $postId): ?string
+    public function description(int $postId): ?string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
         $post = get_post($postId);
-        if (! $post || self::isNoindex($post)) {
+        if (! $post || $this->isNoindex($post)) {
             return null;
         }
 
-        $description = self::postDescription($post);
+        $description = $this->postDescription($post);
         if ($description === '' && (int) get_option('page_on_front') === $postId) {
-            return self::homeDescription();
+            return $this->homeDescription();
         }
 
         return $description;
@@ -62,9 +52,9 @@ class TheSeoFramework
     /**
      * The explicit meta description written on the post itself; '' without one.
      */
-    public static function postDescription(WP_Post $post): string
+    public function postDescription(WP_Post $post): string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
@@ -74,9 +64,9 @@ class TheSeoFramework
     /**
      * The homepage meta description configured in The SEO Framework's settings.
      */
-    public static function homeDescription(): string
+    public function homeDescription(): string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
@@ -89,9 +79,9 @@ class TheSeoFramework
      * Whether a post or term is set to noindex, on itself (`1`, with `-1`
      * forcing index) or by the default for its post type or taxonomy.
      */
-    public static function isNoindex(WP_Post|WP_Term $object): bool
+    public function isNoindex(WP_Post|WP_Term $object): bool
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return false;
         }
 
@@ -107,10 +97,7 @@ class TheSeoFramework
             return ! empty($options['noindex_post_types'][$object->post_type]);
         }
 
-        $termKey = defined('THE_SEO_FRAMEWORK_TERM_OPTIONS')
-            ? (string) constant('THE_SEO_FRAMEWORK_TERM_OPTIONS')
-            : self::TERM_META_KEY;
-        $meta = get_term_meta($object->term_id, $termKey, true);
+        $meta = get_term_meta($object->term_id, $this->termMetaKey(), true);
         $noindex = is_array($meta) ? (int) ($meta['noindex'] ?? 0) : 0;
         if ($noindex !== 0) {
             return $noindex === 1;
@@ -123,9 +110,9 @@ class TheSeoFramework
      * The SEO Framework serves `/sitemap.xml` and disables WordPress core's
      * `/wp-sitemap.xml` unless its sitemap output is switched off.
      */
-    public static function sitemapUrl(): string
+    public function sitemapUrl(): string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
@@ -135,5 +122,27 @@ class TheSeoFramework
         }
 
         return home_url('/sitemap.xml');
+    }
+
+    public function watchedOptions(): array
+    {
+        return [self::SETTINGS_OPTION];
+    }
+
+    public function watchesPostMeta(string $key): bool
+    {
+        return in_array($key, [self::POST_DESCRIPTION_KEY, self::POST_NOINDEX_KEY], true);
+    }
+
+    public function watchesTermMeta(string $key): bool
+    {
+        return $key === $this->termMetaKey();
+    }
+
+    protected function termMetaKey(): string
+    {
+        return defined('THE_SEO_FRAMEWORK_TERM_OPTIONS')
+            ? (string) constant('THE_SEO_FRAMEWORK_TERM_OPTIONS')
+            : self::TERM_META_KEY;
     }
 }

@@ -2,10 +2,10 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
-use GeneroWP\Llms\Integrations\TheSeoFramework;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\Endpoint;
 use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Seo\TheSeoFrameworkProvider;
 use WP_UnitTestCase;
 
 /**
@@ -35,7 +35,7 @@ class TheSeoFrameworkTest extends WP_UnitTestCase
         $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
         update_option('show_on_front', 'page');
         update_option('page_on_front', $front);
-        update_post_meta($front, TheSeoFramework::POST_DESCRIPTION_KEY, 'Italian tomatoes since 1899.');
+        update_post_meta($front, TheSeoFrameworkProvider::POST_DESCRIPTION_KEY, 'Italian tomatoes since 1899.');
 
         $body = (new Document)->build('');
 
@@ -46,15 +46,15 @@ class TheSeoFrameworkTest extends WP_UnitTestCase
 
     public function test_llms_txt_falls_back_when_tsf_sitemaps_are_disabled(): void
     {
-        update_option(TheSeoFramework::SETTINGS_OPTION, ['sitemaps_output' => 0]);
+        update_option(TheSeoFrameworkProvider::SETTINGS_OPTION, ['sitemaps_output' => 0]);
 
-        $this->assertSame('', TheSeoFramework::sitemapUrl());
+        $this->assertSame('', (new TheSeoFrameworkProvider)->sitemapUrl());
     }
 
     public function test_search_results_take_the_posts_tsf_meta_description(): void
     {
         $post = self::factory()->post->create_and_get(['post_title' => 'Polpa', 'post_excerpt' => '', 'post_content' => '<p>Body.</p>']);
-        update_post_meta($post->ID, TheSeoFramework::POST_DESCRIPTION_KEY, 'Finely chopped Italian tomatoes.');
+        update_post_meta($post->ID, TheSeoFrameworkProvider::POST_DESCRIPTION_KEY, 'Finely chopped Italian tomatoes.');
 
         $this->assertSame('Finely chopped Italian tomatoes.', Search::description($post));
     }
@@ -67,13 +67,13 @@ class TheSeoFrameworkTest extends WP_UnitTestCase
         $this->go_to(get_permalink($page));
         $this->assertNotSame('', (new Endpoint)->alternateUrl());
 
-        update_post_meta($page, TheSeoFramework::POST_NOINDEX_KEY, 1);
+        update_post_meta($page, TheSeoFrameworkProvider::POST_NOINDEX_KEY, 1);
         $this->assertTrue((new Endpoint)->isAvailable());
         $this->assertSame('', (new Endpoint)->alternateUrl());
 
         // -1 forces index even when the post type defaults to noindex.
-        update_option(TheSeoFramework::SETTINGS_OPTION, ['noindex_post_types' => ['page' => 1]]);
-        update_post_meta($page, TheSeoFramework::POST_NOINDEX_KEY, -1);
+        update_option(TheSeoFrameworkProvider::SETTINGS_OPTION, ['noindex_post_types' => ['page' => 1]]);
+        update_post_meta($page, TheSeoFrameworkProvider::POST_NOINDEX_KEY, -1);
         $this->assertNotSame('', (new Endpoint)->alternateUrl());
     }
 
@@ -88,7 +88,7 @@ class TheSeoFrameworkTest extends WP_UnitTestCase
         $this->go_to(get_term_link($term, 'category'));
         $this->assertNotSame('', (new Endpoint)->alternateUrl());
 
-        update_term_meta($term, TheSeoFramework::TERM_META_KEY, ['noindex' => 1]);
+        update_term_meta($term, TheSeoFrameworkProvider::TERM_META_KEY, ['noindex' => 1]);
         $this->assertTrue((new Endpoint)->isAvailable());
         $this->assertSame('', (new Endpoint)->alternateUrl());
     }

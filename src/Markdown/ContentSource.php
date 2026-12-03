@@ -7,8 +7,8 @@ use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\FacetWP;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\WooCommerce;
-use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Post;
+use GeneroWP\Llms\Seo\Seo;
 use WP_Post;
 
 /**
@@ -76,15 +76,15 @@ class ContentSource implements Source
     protected function head(): string
     {
         $post = $this->post;
-        $yoast = Yoast::head($post);
-        $description = ($yoast['description'] ?? '') ?: (has_excerpt($post) ? get_the_excerpt($post) : '');
-        $image = ($yoast['image'] ?? '') ?: (string) get_the_post_thumbnail_url($post, 'full');
-        $schema = $yoast['schema'] ?? [];
+        $seo = Seo::head($post);
+        $description = ($seo['description'] ?? '') ?: (has_excerpt($post) ? get_the_excerpt($post) : '');
+        $image = ($seo['image'] ?? '') ?: (string) get_the_post_thumbnail_url($post, 'full');
+        $schema = $seo['schema'] ?? [];
 
         // A front page's post title is often an admin label ("Home", "Front page")
         // that the theme never shows; visitors see the document's title.
         $title = $this->isFrontPage()
-            ? (Format::text($yoast['title'] ?? '') ?: get_bloginfo('name'))
+            ? (Format::text($seo['title'] ?? '') ?: get_bloginfo('name'))
             : get_the_title($post);
 
         $head = sprintf('<title>%s</title>', esc_html($title));

@@ -39,9 +39,7 @@ class Plugin
         Integrations\GeneroCmp::register();
         Integrations\Polylang::register();
         Integrations\Relevanssi::register();
-        Integrations\Yoast::register();
-        Integrations\RankMath::register();
-        Integrations\TheSeoFramework::register();
+        Seo\Seo::register();
 
         (new LlmsTxt\Endpoint)->register();
         (new Markdown\Endpoint)->register();

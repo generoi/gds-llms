@@ -4,14 +4,12 @@ namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\Polylang;
-use GeneroWP\Llms\Integrations\RankMath;
-use GeneroWP\Llms\Integrations\TheSeoFramework;
 use GeneroWP\Llms\Integrations\WooCommerce;
-use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\JsonLd;
 use GeneroWP\Llms\Post;
 use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Seo\Seo;
 use WP_Post;
 
 /**
@@ -174,11 +172,7 @@ class Document
      */
     public static function description(int $postId, bool $generated = true): string
     {
-        $description = Yoast::description($postId);
-
-        if ($description === '') {
-            $description = TheSeoFramework::description($postId);
-        }
+        $description = Seo::description($postId);
 
         if ($description === null) {
             return '';
@@ -384,15 +378,7 @@ class Document
 
     protected function sitemapUrl(): string
     {
-        if (Yoast::isActive() || RankMath::isActive()) {
-            return home_url('/sitemap_index.xml');
-        }
-
-        if ($tsf = TheSeoFramework::sitemapUrl()) {
-            return $tsf;
-        }
-
-        return (string) get_sitemap_url('index');
+        return Seo::sitemapUrl() ?: (string) get_sitemap_url('index');
     }
 
     protected function summary(): string
@@ -404,7 +390,7 @@ class Document
             $summary = self::description($frontPage, false);
         } else {
             // A front page of latest posts is described in SEO plugin settings.
-            $summary = Format::truncate(Format::text((Yoast::head()['description'] ?? '') ?: TheSeoFramework::homeDescription()));
+            $summary = Format::truncate(Format::text(Seo::homeDescription()));
         }
 
         return $summary ?: $this->tagline();
