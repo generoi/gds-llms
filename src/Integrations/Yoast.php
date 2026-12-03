@@ -37,6 +37,22 @@ class Yoast
     }
 
     /**
+     * The meta description an editor wrote on the post itself, its variables
+     * replaced; '' without one. Not the post type's template, which would
+     * describe it from its content.
+     */
+    public static function postDescription(WP_Post $post): string
+    {
+        if (! self::isActive()) {
+            return '';
+        }
+
+        $description = (string) get_post_meta($post->ID, '_yoast_wpseo_metadesc', true);
+
+        return $description !== '' && function_exists('wpseo_replace_vars') ? (string) wpseo_replace_vars($description, $post) : $description;
+    }
+
+    /**
      * Whether a post or term is set to noindex, on itself or by the default
      * for its type or taxonomy.
      */

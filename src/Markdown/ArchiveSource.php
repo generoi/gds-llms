@@ -142,9 +142,10 @@ class ArchiveSource implements Source
     /**
      * One post's line: its link, and the link to its markdown where given
      * (search results, which an agent reads either way), its date, a
-     * product's price and its description.
+     * product's price and its description -- Document::description()'s
+     * unless one is given.
      */
-    public static function item(WP_Post $post, string $markdownUrl = ''): string
+    public static function item(WP_Post $post, string $markdownUrl = '', ?string $description = null): string
     {
         $item = sprintf('<a href="%s">%s</a>', esc_url((string) get_permalink($post)), esc_html(get_the_title($post)));
 
@@ -160,7 +161,7 @@ class ArchiveSource implements Source
             $item .= ' — '.esc_html($price);
         }
         // A password-protected post's excerpt is WordPress' "There is no excerpt" notice.
-        if (! post_password_required($post) && ($description = Document::description($post->ID))) {
+        if (! post_password_required($post) && ($description ??= Document::description($post->ID))) {
             $item .= ': '.esc_html($description);
         }
 

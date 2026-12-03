@@ -2,6 +2,8 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
+use GeneroWP\Llms\CacheControl;
+use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\ContentSource;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Search;
@@ -34,7 +36,7 @@ class SearchTest extends WP_UnitTestCase
      */
     public function test_results_are_markdown_under_a_search_results_heading(): void
     {
-        self::factory()->post->create(['post_title' => 'Centrifugal pumps', 'post_content' => '<p>How a pump works.</p>']);
+        self::factory()->post->create(['post_title' => 'Centrifugal pumps', 'post_excerpt' => '', 'post_content' => '<p>How a pump works.</p>']);
 
         $response = (new Search)->response('pumps');
 
@@ -57,6 +59,49 @@ class SearchTest extends WP_UnitTestCase
         $body = (new Search)->response('pumps')['body'];
 
         $this->assertStringContainsString('- [Centrifugal pumps]('.$url.') ([markdown]('.Markdown::url($url).')) (2026-01-02): How a pump works.', $body);
+    }
+
+    /**
+     * A description generated from the content would render it for every
+     * result of every query the cache has not seen.
+     */
+    public function test_results_without_a_written_description_have_none_and_render_no_content(): void
+    {
+        $post = self::factory()->post->create(['post_title' => 'Centrifugal pumps', 'post_excerpt' => '', 'post_content' => '<p>How a pump works.</p>', 'post_date' => '2026-01-02 10:00:00']);
+        $rendered = 0;
+        add_filter('the_content', function (string $content) use (&$rendered) {
+            $rendered++;
+
+            return $content;
+        });
+
+        $body = (new Search)->response('pumps')['body'];
+
+        $this->assertStringContainsString('([markdown]('.Markdown::url(get_permalink($post)).')) (2026-01-02)'."\n", $body);
+        $this->assertStringNotContainsString('How a pump works', $body);
+        $this->assertSame(0, $rendered);
+    }
+
+    /**
+     * Short, because a page cache purging by URL can only let them expire.
+     */
+    public function test_results_are_cached_for_five_minutes(): void
+    {
+        $this->assertSame('public, max-age=0, s-maxage=300', CacheControl::searchValue());
+
+        add_filter('gds/llms/search_cache_control', fn () => 'public, max-age=0, s-maxage=60');
+        $this->assertSame('public, max-age=0, s-maxage=60', CacheControl::searchValue());
+
+        wp_set_current_user(self::factory()->user->create(['role' => 'editor']));
+        $this->assertSame('', CacheControl::searchValue());
+    }
+
+    public function test_llms_txt_points_agents_to_the_search(): void
+    {
+        $this->assertStringContainsString('Search every page at `'.home_url('/.well-known/search').'?q=` followed by your query.', (new Document)->build(''));
+
+        add_filter('gds/llms/search_enabled', '__return_false');
+        $this->assertStringNotContainsString('.well-known/search', (new Document)->build(''));
     }
 
     public function test_no_results_say_so(): void

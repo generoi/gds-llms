@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\Markdown\Endpoint;
+use GeneroWP\Llms\Search;
 use WP_UnitTestCase;
 
 /**
@@ -20,6 +21,14 @@ class RankMathTest extends WP_UnitTestCase
         parent::set_up();
 
         require_once dirname(__DIR__).'/stubs/rank-math.php';
+    }
+
+    public function test_search_results_take_the_posts_own_meta_description(): void
+    {
+        $post = self::factory()->post->create_and_get(['post_title' => 'Pumps', 'post_excerpt' => '', 'post_content' => '<p>Body.</p>']);
+        update_post_meta($post->ID, 'rank_math_description', 'Pumps, described in Rank Math.');
+
+        $this->assertSame('Pumps, described in Rank Math.', Search::description($post));
     }
 
     public function test_a_noindexed_pages_markdown_is_not_advertised(): void
