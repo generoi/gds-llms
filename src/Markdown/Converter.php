@@ -579,8 +579,59 @@ class Converter
             }
             if ($headings->length) {
                 Html::unwrap($link);
+
+                continue;
+            }
+
+            $this->hoistEdgeBreaks($link);
+        }
+    }
+
+    /**
+     * A `<br>` at either edge of a link breaks the line outside the link on
+     * screen, but the link converter trims edge newlines out of the label and
+     * drops the break. Move edge breaks outside the link before line starts
+     * and table cells are processed.
+     */
+    protected function hoistEdgeBreaks(Element $link): void
+    {
+        while ($br = $this->edgeBreak($link, leading: true)) {
+            $link->before($br);
+        }
+
+        while ($br = $this->edgeBreak($link, leading: false)) {
+            $link->after($br);
+        }
+    }
+
+    /**
+     * First (or last) `<br>` reached before any text, image or block, walking
+     * through inline wrappers.
+     */
+    protected function edgeBreak(Element $parent, bool $leading): ?Element
+    {
+        for ($node = $leading ? $parent->firstChild : $parent->lastChild; $node; $node = $leading ? $node->nextSibling : $node->previousSibling) {
+            if ($node instanceof Text) {
+                if (trim($node->data, self::WHITESPACE) !== '') {
+                    return null;
+                }
+            } elseif ($node instanceof Element) {
+                if ($node->localName === 'br') {
+                    return $node;
+                }
+                if ($node->matches(self::BLOCKS.', img')) {
+                    return null;
+                }
+                if ($br = $this->edgeBreak($node, $leading)) {
+                    return $br;
+                }
+                if (trim($node->textContent, self::WHITESPACE) !== '' || $node->querySelector('img')) {
+                    return null;
+                }
             }
         }
+
+        return null;
     }
 
     /**
