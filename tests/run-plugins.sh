@@ -31,9 +31,18 @@ suites=(
     "facetwp:tests/Plugins/FacetWPPluginTest.php"
 )
 
+failed=()
+
 for entry in "${suites[@]}"; do
     plugin="${entry%%:*}"
     file="${entry#*:}"
     echo "==> Real-plugin suite: ${plugin} (${file})"
-    GDS_LLMS_REAL_PLUGIN="${plugin}" php -d memory_limit=1024M vendor/bin/phpunit --testsuite plugins "${file}"
+    if ! GDS_LLMS_REAL_PLUGIN="${plugin}" php -d memory_limit=1024M vendor/bin/phpunit --testsuite plugins "${file}"; then
+        failed+=("${plugin}")
+    fi
 done
+
+if [ "${#failed[@]}" -gt 0 ]; then
+    echo "Failed real-plugin suites: ${failed[*]}" >&2
+    exit 1
+fi
