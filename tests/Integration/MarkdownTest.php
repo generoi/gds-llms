@@ -363,10 +363,15 @@ class MarkdownTest extends WP_UnitTestCase
 
     public function test_line_breaks_in_post_title_become_spaces_in_frontmatter_and_heading(): void
     {
+        // Editors/admins have unfiltered_html so <br> is preserved in post_title.
+        wp_set_current_user(self::factory()->user->create(['role' => 'administrator']));
         $post = self::factory()->post->create_and_get([
             'post_title' => 'Lively Discussion at Our<br>Construction Law Event',
             'post_content' => '<p>Body.</p>',
         ]);
+        wp_set_current_user(0);
+
+        $this->assertSame('Lively Discussion at Our<br>Construction Law Event', $post->post_title);
 
         $markdown = (new Markdown)->markdown(new ContentSource($post));
 
