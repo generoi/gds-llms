@@ -107,7 +107,24 @@ class ArchiveSource implements Source
 
         return is_home()
             ? [get_bloginfo('name'), '']
-            : [wp_strip_all_tags(get_the_archive_title()), (string) get_the_archive_description()];
+            : [$this->archiveTitle(), (string) get_the_archive_description()];
+    }
+
+    /**
+     * The archive's own title without WordPress' taxonomy or archive prefix
+     * ("Category:", "Archives:", etc.), matching what themes and WooCommerce
+     * print as the page heading.
+     */
+    protected function archiveTitle(): string
+    {
+        $stripPrefix = static fn (): string => '';
+        add_filter('get_the_archive_title_prefix', $stripPrefix);
+
+        try {
+            return wp_strip_all_tags(get_the_archive_title());
+        } finally {
+            remove_filter('get_the_archive_title_prefix', $stripPrefix);
+        }
     }
 
     /**
