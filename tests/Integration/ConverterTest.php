@@ -487,6 +487,49 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('| kPa<br>mbar |', $this->convert('<table><tr><th>Unit</th></tr><tr><td><p>kPa</p><p>mbar</p></td></tr></table>'));
     }
 
+    public function test_sortable_table_headers_keep_their_text_and_filter_rows_are_dropped(): void
+    {
+        $markdown = $this->convert(
+            '<table>'
+            .'<thead>'
+            .'<tr>'
+            .'<th aria-sort="none"><button type="button">ID <span aria-hidden="true"></span></button></th>'
+            .'<th><button type="button">kVA <span aria-hidden="true"></span></button></th>'
+            .'</tr>'
+            .'<tr><td><input type="text" aria-label="Filter by ID"></td><td></td></tr>'
+            .'</thead>'
+            .'<tbody><tr><td><a href="/products/x/">X-1</a></td><td>250<button type="button">Copy</button></td></tr></tbody>'
+            .'</table>'
+        );
+
+        $this->assertStringContainsString(implode("\n", [
+            '| ID | kVA |',
+            '|---|---|',
+            '| [X-1](https://example.com/products/x/) | 250 |',
+        ]), $markdown);
+        $this->assertStringNotContainsString('Copy', $markdown);
+    }
+
+    public function test_table_colspan_keeps_the_column_count(): void
+    {
+        $markdown = $this->convert(
+            '<table>'
+            .'<thead><tr><th colspan="2">Overview</th></tr></thead>'
+            .'<tbody><tr><td>Voltage</td><td>10 kV</td></tr></tbody>'
+            .'<thead><tr><th colspan="2">Dimensions</th></tr></thead>'
+            .'<tbody><tr><td>Weight</td><td>1200 kg</td></tr></tbody>'
+            .'</table>'
+        );
+
+        $this->assertStringContainsString(implode("\n", [
+            '| Overview |  |',
+            '|---|---|',
+            '| Voltage | 10 kV |',
+            '| Dimensions |  |',
+            '| Weight | 1200 kg |',
+        ]), $markdown);
+    }
+
     public function test_soft_hyphens_are_dropped(): void
     {
         $this->assertStringContainsString('calibration certificates', $this->convert("<p>calibration cer\u{00AD}ti\u{00AD}fic\u{00AD}ates</p>"));

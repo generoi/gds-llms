@@ -140,6 +140,7 @@ class Converter
         Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"]');
         $this->joinHeadingLines($main);
         $this->labelTabPanels($main);
+        $this->unwrapTableHeaderButtons($main);
         $this->replaceDisclosureButtons($main);
         Html::remove($main, 'button');
         $this->describeForms($main);
@@ -149,6 +150,7 @@ class Converter
         $this->cleanImages($main);
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
+        $this->cleanTables($main);
         $this->trimLineStarts($main);
         $this->keepCellLineBreaks($main);
 
@@ -253,6 +255,19 @@ class Converter
         }
 
         Html::remove($main, '[role="tablist"]');
+    }
+
+    /**
+     * A sortable table puts a button in its header cell; the button's text is
+     * the column name.
+     */
+    protected function unwrapTableHeaderButtons(Element $main): void
+    {
+        foreach ($main->querySelectorAll('th button') as $button) {
+            if ($button->closest('th, td')?->localName === 'th') {
+                Html::unwrap($button);
+            }
+        }
     }
 
     /**
@@ -472,6 +487,41 @@ class Converter
             if (! $list->firstElementChild) {
                 $list->remove();
             }
+        }
+    }
+
+    /**
+     * A row that only held filter controls is empty once those controls are
+     * gone, and a spanning cell needs empty siblings so the markdown table's
+     * column count matches the rows below it.
+     */
+    protected function cleanTables(Element $main): void
+    {
+        foreach ($main->querySelectorAll('tr') as $row) {
+            if ($row->parentNode && Format::text($row->textContent) === '' && ! $row->querySelector('img')) {
+                $row->remove();
+            }
+        }
+
+        foreach ($main->querySelectorAll('table') as $table) {
+            if ($table->parentNode && ! $table->querySelector('tr')) {
+                $table->remove();
+            }
+        }
+
+        foreach ($main->querySelectorAll('th[colspan], td[colspan]') as $cell) {
+            $span = (int) $cell->getAttribute('colspan');
+
+            if ($span <= 1) {
+                continue;
+            }
+
+            $empty = [];
+            for ($i = 1; $i < $span; $i++) {
+                $empty[] = $this->doc->createElement($cell->localName);
+            }
+            $cell->after(...$empty);
+            $cell->removeAttribute('colspan');
         }
     }
 
