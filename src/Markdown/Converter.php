@@ -50,8 +50,8 @@ class Converter
     /**
      * Convert a whole page: its `<main>` (or `role="main"`), else its `<body>`,
      * between the page's frontmatter and its JSON-LD. The page's `<title>`
-     * becomes the H1 unless the main content starts with one, or has one that
-     * matches it.
+     * becomes the H1 unless the main content starts with one (alone or after
+     * images), or has one that matches it.
      */
     public function page(string $html): string
     {
@@ -78,11 +78,12 @@ class Converter
         $markdown = $this->toMarkdown($this->clean($main));
 
         // An H1 further down, a promotion's say, does not title the page unless
-        // it says what the `<title>` does, under a kicker for instance.
+        // only images precede it (a hero banner) or it says what `<title>` does,
+        // under a kicker for instance.
         if (! str_starts_with($markdown, '# ') && ($title = $this->doc->querySelector('title'))) {
             $title = Format::text($title->textContent);
 
-            if (! $this->hasHeadingFor($main, $title)) {
+            if (! $this->hasLeadingHeading($main) && ! $this->hasHeadingFor($main, $title)) {
                 $markdown = trim('# '.$title."\n\n".$markdown);
             }
         }
@@ -106,6 +107,51 @@ class Converter
         $main = $this->doc->querySelector('main');
 
         return $main ? $this->toMarkdown($this->clean($main)) : '';
+    }
+
+    /**
+     * Whether `$main` opens with an H1, with nothing before it except images
+     * (such as a hero banner above the page's own heading).
+     */
+    protected function hasLeadingHeading(Element $main): bool
+    {
+        $stack = [$main];
+
+        while ($node = array_pop($stack)) {
+            if ($node instanceof Text) {
+                if (preg_match('/[^\s\x{00A0}\x{200B}\x{FEFF}\x{00AD}]/u', $node->data)) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (! $node instanceof Element) {
+                continue;
+            }
+
+            if ($node->localName === 'h1') {
+                if (Format::text($node->textContent) !== '' || $node->querySelector('img')) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if ($node->localName === 'img') {
+                continue;
+            }
+
+            if ($node->matches('blockquote, table, pre, hr, ul, ol, h2, h3, h4, h5, h6')) {
+                return false;
+            }
+
+            for ($child = $node->lastChild; $child; $child = $child->previousSibling) {
+                $stack[] = $child;
+            }
+        }
+
+        return false;
     }
 
     /**
