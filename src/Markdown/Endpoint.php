@@ -63,9 +63,11 @@ class Endpoint
         $this->requested = $this->rewriteRequestUri();
 
         if ($this->requested) {
-            // On a site without trailing slashes `/about/md` is rewritten to
-            // `/about`; canonical redirect must not bounce it to the HTML page.
-            add_filter('redirect_canonical', '__return_false');
+            // Keep canonical redirects on the markdown URL instead of bouncing
+            // `/about/md` to HTML, while still redirecting moved/non-queryable
+            // URLs rather than rendering another page at this path. Last, so
+            // plugin filters registered later go through the same check.
+            add_filter('redirect_canonical', [$this, 'canonicalRedirect'], PHP_INT_MAX, 2);
             add_action('wp_loaded', [$this->listings, 'register']);
             // Last, so every gate on template_redirect has had its say.
             add_action('template_redirect', [$this, 'start'], PHP_INT_MAX);
@@ -149,6 +151,56 @@ class Endpoint
         $_SERVER['REQUEST_URI'] = $htmlPath.substr($uri, strlen($path));
 
         return true;
+    }
+
+    /**
+     * Keep canonical redirects on the markdown URL instead of bouncing to HTML.
+     *
+     * A 404 stays a 404 (no slug-guessing redirect); a redirect whose target is
+     * the same HTML path apart from a trailing slash or query string is
+     * cancelled so `/about/md` renders directly; a redirect to a different page
+     * is sent to that page's markdown URL.
+     */
+    public function canonicalRedirect(mixed $redirectUrl, string $requestedUrl): string|false
+    {
+        if (! is_string($redirectUrl) || $redirectUrl === '' || is_404()) {
+            return false;
+        }
+
+        if (self::sameHtmlTarget($redirectUrl, $requestedUrl)) {
+            return false;
+        }
+
+        $split = strcspn($redirectUrl, '?#');
+        $base = substr($redirectUrl, 0, $split);
+        $path = (string) parse_url($base, PHP_URL_PATH);
+
+        if (self::htmlPath($path) !== null) {
+            return $redirectUrl;
+        }
+
+        $markdownUrl = self::url($base);
+
+        if ($markdownUrl === '') {
+            return false;
+        }
+
+        return $markdownUrl.substr($redirectUrl, $split);
+    }
+
+    protected static function sameHtmlTarget(string $redirectUrl, string $requestedUrl): bool
+    {
+        $redirect = parse_url($redirectUrl);
+        $requested = parse_url($requestedUrl);
+
+        if (! is_array($redirect) || ! is_array($requested)) {
+            return false;
+        }
+
+        return strtolower((string) ($redirect['scheme'] ?? '')) === strtolower((string) ($requested['scheme'] ?? ''))
+            && strtolower((string) ($redirect['host'] ?? '')) === strtolower((string) ($requested['host'] ?? ''))
+            && ($redirect['port'] ?? null) === ($requested['port'] ?? null)
+            && rtrim((string) ($redirect['path'] ?? ''), '/') === rtrim((string) ($requested['path'] ?? ''), '/');
     }
 
     public function printAlternateLink(): void

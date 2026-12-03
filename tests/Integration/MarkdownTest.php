@@ -143,6 +143,83 @@ class MarkdownTest extends WP_UnitTestCase
         $this->assertFalse($markdown->isAvailable());
     }
 
+    /**
+     * A URL whose HTML page WordPress canonical-redirects to another page (such
+     * as a single post of a non-publicly-queryable post type) redirects to the
+     * target's markdown URL instead of serving the other page at this URL.
+     */
+    public function test_canonical_redirect_to_another_page_redirects_to_its_markdown_url(): void
+    {
+        register_post_type('press_release', [
+            'public' => true,
+            'publicly_queryable' => false,
+            'has_archive' => true,
+            'rewrite' => ['slug' => 'press-release'],
+        ]);
+        flush_rewrite_rules();
+
+        try {
+            $url = home_url('/press-release/some-post/');
+            $_SERVER['REQUEST_METHOD'] = 'GET';
+            $_SERVER['REQUEST_URI'] = '/press-release/some-post/md/';
+
+            $markdown = new Markdown;
+            $markdown->register();
+            $this->go_to($url);
+
+            $this->assertSame(home_url('/md/'), redirect_canonical($url, false));
+        } finally {
+            unregister_post_type('press_release');
+            flush_rewrite_rules();
+        }
+    }
+
+    /**
+     * A canonical redirect that only changes the trailing slash is cancelled so
+     * `/about/md` is not bounced to the HTML page `/about/`.
+     */
+    public function test_canonical_redirect_only_changing_trailing_slash_is_cancelled(): void
+    {
+        self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
+        $url = home_url('/about');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/about/md';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $this->go_to($url);
+
+        $this->assertNull(redirect_canonical($url, false));
+        $this->assertTrue($markdown->isAvailable());
+    }
+
+    /**
+     * On a site without trailing slashes, `/about/md/` is not bounced to the
+     * HTML page `/about`, while a redirect to a different page appends `/md`.
+     */
+    public function test_canonical_redirect_on_site_without_trailing_slashes(): void
+    {
+        $this->set_permalink_structure('/%postname%');
+        self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
+        $url = home_url('/about/');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/about/md/';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $this->go_to($url);
+
+        $this->assertNull(redirect_canonical($url, false));
+        $this->assertTrue($markdown->isAvailable());
+        $this->assertSame(
+            'https://example.com/new-slug/md?utm_source=x',
+            $markdown->canonicalRedirect('https://example.com/new-slug?utm_source=x', 'https://example.com/old-slug?utm_source=x'),
+        );
+        $this->assertFalse(
+            $markdown->canonicalRedirect('https://example.com/', 'https://example.com/?x=1'),
+        );
+    }
+
     public function test_alternate_link_is_printed_on_a_page(): void
     {
         $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
