@@ -78,8 +78,15 @@ class FacetWP_Renderer
     public function render($params)
     {
         $this->lastParams = $params;
+        $output = $this->output;
 
-        return $this->output;
+        if (function_exists('apply_filters') && isset($output['facets']) && is_array($output['facets'])) {
+            foreach ($output['facets'] as $name => $html) {
+                $output['facets'][$name] = apply_filters('facetwp_facet_html', $html, ['facet' => ['name' => $name]]);
+            }
+        }
+
+        return $output;
     }
 }
 

@@ -4,6 +4,7 @@ namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\Markdown\ContentSource;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use GeneroWP\Llms\Markdown\PageSource;
 use WP_UnitTestCase;
 
 class MarkdownTest extends WP_UnitTestCase
@@ -292,5 +293,95 @@ class MarkdownTest extends WP_UnitTestCase
         remove_filter('gds/llms/markdown_available', $filter);
 
         $this->assertFalse($available);
+    }
+
+    /**
+     * PageSource marks the response 500 before invoking its handler so even an
+     * uncatchable fatal error cannot leave an empty 200 for a page cache, and
+     * restores the status once the handler returns normally.
+     */
+    public function test_page_source_sets_500_before_running_and_restores_status_on_success(): void
+    {
+        $source = new class extends PageSource
+        {
+            public int $status = 200;
+
+            /** @var list<int> */
+            public array $statusHistory = [];
+
+            protected function statusCode(): int|false
+            {
+                return $this->status;
+            }
+
+            protected function sendStatus(int $code): void
+            {
+                $this->status = $code;
+                $this->statusHistory[] = $code;
+            }
+        };
+
+        $statusDuringHandler = null;
+        ob_start();
+        $source->start(function (string $html) use ($source, &$statusDuringHandler): string {
+            $statusDuringHandler = $source->status;
+
+            return 'markdown:'.$html;
+        });
+        echo '<p>Hello</p>';
+        ob_end_flush();
+        $output = (string) ob_get_clean();
+
+        $this->assertSame('markdown:<p>Hello</p>', $output);
+        $this->assertSame(500, $statusDuringHandler);
+        $this->assertSame(200, $source->status);
+        $this->assertSame([500, 200], $source->statusHistory);
+    }
+
+    public function test_page_source_failure_returns_500_with_no_store_and_empty_body(): void
+    {
+        $source = new class extends PageSource
+        {
+            public int $status = 200;
+
+            /** @var list<string> */
+            public array $headers = [];
+
+            /** @var list<string> */
+            public array $logged = [];
+
+            protected function statusCode(): int|false
+            {
+                return $this->status;
+            }
+
+            protected function sendStatus(int $code): void
+            {
+                $this->status = $code;
+            }
+
+            protected function sendHeader(string $header): void
+            {
+                $this->headers[] = $header;
+            }
+
+            protected function logError(\Throwable $error): void
+            {
+                $this->logged[] = $error->getMessage();
+            }
+        };
+
+        ob_start();
+        $source->start(static function (): string {
+            throw new \RuntimeException('conversion failed');
+        });
+        echo '<p>Raw HTML</p>';
+        ob_end_flush();
+        $output = (string) ob_get_clean();
+
+        $this->assertSame('', $output);
+        $this->assertSame(500, $source->status);
+        $this->assertContains('Cache-Control: no-store', $source->headers);
+        $this->assertSame(['conversion failed'], $source->logged);
     }
 }

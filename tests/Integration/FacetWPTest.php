@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\Integrations\FacetWP;
+use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\Listings;
 use GeneroWP\Llms\Search\Endpoint as Search;
 use GeneroWP\Llms\Search\FacetWPProvider;
@@ -191,6 +192,63 @@ class FacetWPTest extends WP_UnitTestCase
         $this->assertNull(FWP()->facet->lastParams, 'fill() reused the output captured on wp_footer.');
         $this->assertStringContainsString('<strong>Industries</strong>', $html);
         $this->assertStringContainsString('<p>24 results, page 1 of 3.</p>', $html);
+    }
+
+    /**
+     * In page mode, FacetWP facets are rendered on wp_footer while nested
+     * ob_start() is still allowed, so a site's facetwp_facet_html filter
+     * (e.g. a Sage Blade view) does not hit PHP's display-handler fatal error.
+     */
+    public function test_page_mode_fills_facets_when_a_facet_filter_uses_output_buffering(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'references', 'post_title' => 'References']);
+        $this->go_to(get_permalink($page));
+
+        $mode = fn () => Markdown::MODE_PAGE;
+        $bufferingFilter = static function (string $output): string {
+            ob_start();
+            echo $output;
+
+            return (string) ob_get_clean();
+        };
+
+        add_filter('gds/llms/markdown_mode', $mode);
+        add_filter('facetwp_facet_html', $bufferingFilter);
+
+        $endpoint = new class extends Markdown
+        {
+            protected function sendHeaders(string $markdown, string $canonical): void {}
+        };
+
+        // WordPress core still hooks deprecated the_block_template_skip_link on
+        // wp_footer, which makes WP_UnitTestCase fail on the deprecation notice.
+        $skipLinkPriority = has_action('wp_footer', 'the_block_template_skip_link');
+        if (is_int($skipLinkPriority)) {
+            remove_action('wp_footer', 'the_block_template_skip_link', $skipLinkPriority);
+        }
+
+        try {
+            ob_start();
+            $endpoint->start();
+            echo '<html lang="en"><head><title>References</title></head><body><main>'.$this->page().'</main></body></html>';
+            do_action('wp_footer');
+            ob_end_flush();
+            $markdown = (string) ob_get_clean();
+        } finally {
+            if (is_int($skipLinkPriority)) {
+                add_action('wp_footer', 'the_block_template_skip_link', $skipLinkPriority);
+            }
+            remove_filter('gds/llms/markdown_mode', $mode);
+            remove_filter('facetwp_facet_html', $bufferingFilter);
+        }
+
+        $this->assertStringContainsString('# References', $markdown);
+        $this->assertStringContainsString('**Industries**', $markdown);
+        $this->assertStringContainsString('[Food & Beverage (20)]('.home_url('/references/?_industries=food-beverage').')', $markdown);
+        $this->assertStringContainsString('[Health (6)]('.home_url('/references/?_industries=health').')', $markdown);
+        $this->assertStringContainsString('**Pages**', $markdown);
+        $this->assertStringContainsString('24 results, page 1 of 3.', $markdown);
     }
 
     public function test_facetwp_search_provider_derives_filters_and_renders_refinement_facets(): void
