@@ -150,6 +150,10 @@ class MarkdownTest extends WP_UnitTestCase
      */
     public function test_canonical_redirect_to_another_page_redirects_to_its_markdown_url(): void
     {
+        $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
+
         register_post_type('press_release', [
             'public' => true,
             'publicly_queryable' => false,
@@ -172,6 +176,24 @@ class MarkdownTest extends WP_UnitTestCase
             unregister_post_type('press_release');
             flush_rewrite_rules();
         }
+    }
+
+    /**
+     * A query-string URL that WordPress canonical-redirects to a post's
+     * permalink redirects to that post's markdown URL.
+     */
+    public function test_canonical_redirect_from_query_var_redirects_to_post_markdown_url(): void
+    {
+        $post = self::factory()->post->create(['post_name' => 'hello']);
+        $url = home_url('/?p='.$post);
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/md/?p='.$post;
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $this->go_to($url);
+
+        $this->assertSame(home_url('/hello/md/'), redirect_canonical($url, false));
     }
 
     /**
