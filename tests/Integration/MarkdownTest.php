@@ -124,6 +124,25 @@ class MarkdownTest extends WP_UnitTestCase
         $this->assertFalse((new Markdown)->rewriteRequestUri());
     }
 
+    /**
+     * The markdown of a page that does not exist is a 404, not a redirect
+     * to the HTML of a post WordPress guesses from the slug.
+     */
+    public function test_a_missing_pages_markdown_is_not_redirected_to_a_guessed_post(): void
+    {
+        self::factory()->post->create(['post_name' => 'search-data-autumn-2026']);
+        $url = home_url('/search/');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/search/md/';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $this->go_to($url);
+
+        $this->assertNull(redirect_canonical($url, false));
+        $this->assertFalse($markdown->isAvailable());
+    }
+
     public function test_alternate_link_is_printed_on_a_page(): void
     {
         $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
