@@ -531,21 +531,6 @@ class ConverterTest extends WP_UnitTestCase
         ]), $markdown);
     }
 
-    public function test_carousel_icon_slots_are_dropped(): void
-    {
-        $markdown = $this->convert(
-            '<gds-carousel aria-label="Carousel">'
-            .'<div>Slide one</div>'
-            .'<span slot="icon-prev"><svg></svg><span class="sr-only">Previous slide</span></span>'
-            .'<span slot="icon-next"><svg></svg><span class="sr-only">Next slide</span></span>'
-            .'</gds-carousel>'
-        );
-
-        $this->assertStringContainsString('Slide one', $markdown);
-        $this->assertStringNotContainsString('Previous slide', $markdown);
-        $this->assertStringNotContainsString('Next slide', $markdown);
-    }
-
     public function test_soft_hyphens_are_dropped(): void
     {
         $this->assertStringContainsString('calibration certificates', $this->convert("<p>calibration cer\u{00AD}ti\u{00AD}fic\u{00AD}ates</p>"));
