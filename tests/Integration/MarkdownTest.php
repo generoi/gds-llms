@@ -143,6 +143,33 @@ class MarkdownTest extends WP_UnitTestCase
         $this->assertFalse($markdown->isAvailable());
     }
 
+    /**
+     * A plugin filter registered after gds-llms (e.g. Polylang's static front
+     * page redirect) must not turn canonical redirection back on for markdown
+     * requests by overwriting false with a URL.
+     */
+    public function test_later_canonical_redirect_filters_cannot_redirect_markdown_requests(): void
+    {
+        $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
+        $url = home_url('/?x=1');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/md/?x=1';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $redirect = fn () => home_url('/');
+        add_filter('redirect_canonical', $redirect);
+        $this->go_to($url);
+
+        $canonical = redirect_canonical($url, false);
+        remove_filter('redirect_canonical', $redirect);
+
+        $this->assertNull($canonical);
+        $this->assertTrue($markdown->isAvailable());
+    }
+
     public function test_alternate_link_is_printed_on_a_page(): void
     {
         $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);

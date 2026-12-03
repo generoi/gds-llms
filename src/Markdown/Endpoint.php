@@ -67,7 +67,9 @@ class Endpoint
         if ($this->requested) {
             // On a site without trailing slashes `/about/md` is rewritten to
             // `/about`; canonical redirect must not bounce it to the HTML page.
-            add_filter('redirect_canonical', '__return_false');
+            // Last, so a plugin filter registered later (e.g. Polylang's static
+            // front-page redirect) cannot overwrite false with a URL.
+            add_filter('redirect_canonical', '__return_false', PHP_INT_MAX);
             add_action('wp_loaded', [$this->listings, 'register']);
             // Last, so every gate on template_redirect has had its say.
             add_action('template_redirect', [$this, 'start'], PHP_INT_MAX);
