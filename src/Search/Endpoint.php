@@ -230,13 +230,17 @@ class Endpoint
         $wp->query_vars = [];
         add_filter('redirect_canonical', '__return_false');
         add_filter('pre_handle_404', '__return_true');
+        add_filter('gds/llms/markdown_available', '__return_false');
         add_filter('posts_pre_query', [$this, 'shortCircuitMainQuery'], 10, 2);
         // Last, so every gate on template_redirect has had its say.
         add_action('template_redirect', [$this, 'send'], PHP_INT_MAX);
     }
 
     /**
-     * Skip the main front-page SQL query on search endpoint requests.
+     * Skip the main front-page SQL query on search endpoint requests and clear
+     * template flags so template_redirect listeners (e.g. sage-cachetags'
+     * Core::addTemplateCacheTags() or alternate-link headers) do not treat
+     * /.well-known/search as a static front page with a null queried object.
      *
      * @param  WP_Post[]|int[]|null  $posts
      * @return WP_Post[]|int[]|null
@@ -245,6 +249,23 @@ class Endpoint
     {
         if ($query->is_main_query()) {
             remove_filter('posts_pre_query', [$this, 'shortCircuitMainQuery'], 10);
+
+            $query->is_home = false;
+            $query->is_page = false;
+            $query->is_singular = false;
+            $query->is_single = false;
+            $query->is_archive = false;
+            $query->is_post_type_archive = false;
+            $query->is_category = false;
+            $query->is_tag = false;
+            $query->is_tax = false;
+            $query->is_author = false;
+            $query->is_date = false;
+            $query->is_attachment = false;
+            $query->is_search = false;
+            $query->is_404 = false;
+            $query->queried_object = null;
+            $query->queried_object_id = 0;
 
             return [];
         }

@@ -7,6 +7,7 @@ use GeneroWP\Llms\Cli;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\ContentSource;
+use GeneroWP\Llms\Markdown\Endpoint;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Search\Endpoint as Search;
 use GeneroWP\Llms\Search\Facet;
@@ -933,5 +934,36 @@ class SearchTest extends WP_UnitTestCase
             'page' => '2',
             'lang' => 'fi',
         ], $params);
+    }
+
+    public function test_takeover_clears_static_front_page_flags_and_disables_markdown_alternate(): void
+    {
+        $frontPage = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $frontPage);
+
+        $search = new Search;
+        $wp = new WP;
+        $wp->request = Search::PATH;
+
+        $search->maybeTakeOver($wp);
+
+        global $wp_query, $wp_the_query;
+        $wp_query = new \WP_Query;
+        $wp_the_query = $wp_query;
+        $wp_query->query($wp->query_vars);
+
+        $this->assertFalse(is_page());
+        $this->assertFalse(is_singular());
+        $this->assertFalse(is_home());
+        $this->assertFalse(is_front_page());
+        $this->assertFalse(is_404());
+        $this->assertNull(get_queried_object());
+        $this->assertFalse((new Endpoint)->isAvailable());
+
+        remove_filter('redirect_canonical', '__return_false');
+        remove_filter('pre_handle_404', '__return_true');
+        remove_filter('gds/llms/markdown_available', '__return_false');
+        remove_action('template_redirect', [$search, 'send'], PHP_INT_MAX);
     }
 }
