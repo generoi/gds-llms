@@ -2,6 +2,7 @@
 
 namespace GeneroWP\Llms\Integrations;
 
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Dom\Element;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Markdown\Html;
@@ -94,7 +95,7 @@ class WooCommerce
             return '';
         }
 
-        return sprintf(
+        $sentence = sprintf(
             wc_prices_include_tax()
                 /* translators: %s: currency code, e.g. EUR */
                 ? __('Products can be bought online. Prices are in %s and include VAT.', 'gds-llms')
@@ -102,6 +103,27 @@ class WooCommerce
                 : __('Products can be bought online. Prices are in %s and exclude VAT.', 'gds-llms'),
             get_woocommerce_currency(),
         ).' '.__('A product\'s markdown has the links that put it in the cart in the `add_to_cart` field of its frontmatter; add `&quantity=2` to a link to buy more than one, up to its `max_quantity` where it has one.', 'gds-llms');
+
+        $ucp = self::ucpSentence();
+
+        return $sentence.($ucp !== '' ? ' '.$ucp : '');
+    }
+
+    /**
+     * WooCommerce's public, agent-facing shopping protocol, when the merchant
+     * has enabled it. Payment still belongs to the shop's normal checkout.
+     */
+    public static function ucpSentence(): string
+    {
+        if (! class_exists(FeaturesUtil::class) || ! FeaturesUtil::feature_is_enabled('ucp')) {
+            return '';
+        }
+
+        return sprintf(
+            /* translators: %s: the store's Universal Commerce Protocol profile URL */
+            __('AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store.', 'gds-llms'),
+            Format::linkUrl(home_url('/.well-known/ucp')),
+        );
     }
 
     /**
