@@ -97,6 +97,18 @@ class Converter
     }
 
     /**
+     * Convert a fragment this package built -- a list of search results --
+     * by the same rules, without a page's frontmatter, title or JSON-LD.
+     */
+    public function fragment(string $html): string
+    {
+        $this->doc = Html::parse('<main>'.$html.'</main>');
+        $main = $this->doc->querySelector('main');
+
+        return $main ? $this->toMarkdown($this->clean($main)) : '';
+    }
+
+    /**
      * Whether an H1 is the page's title, alone or before a separator and the
      * site's name.
      */

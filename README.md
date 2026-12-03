@@ -1,6 +1,6 @@
 # gds-llms
 
-Serves `/llms.txt` and a markdown version of every page for language models. A plugin with no settings: activate it and both are live.
+Serves `/llms.txt`, a markdown version of every page and a site search for language models. A plugin with no settings: activate it and all three are live.
 
 ## What it serves
 
@@ -27,6 +27,16 @@ Both responses carry `X-Robots-Tag: noindex`, and the same policy as `Content-Si
 
 Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carousels) has no HTML to convert, so it is missing from the markdown.
 
+**Search for agents** follows Cloudflare's [Search for Agents](https://developers.cloudflare.com/ai-search/how-to/search-for-agents/): `GET /.well-known/search?q={query}` answers with the most relevant pages as `text/markdown`, under a `# Search results for: "<query>"` heading and with an `Accept-Query` header, which is how agents and Cloudflare's [agent-readiness scanner](https://isitagentready.com/) tell search results from an ordinary page. It is WordPress' own search, ranked as the site's search page ranks it, over the public post types not excluded from search, without what Yoast or Rank Math set to noindex. Each result is a line as an archive's markdown lists it -- link, date for an article, a product's price, description -- with its markdown URL after the link; 10 by default (`gds/llms/search_per_page`). An HTTP `QUERY` request with the query as its body, plain text or JSON `{"q": "..."}`, is answered the same. Like the markdown it is answered after every `template_redirect` hook, so a login wall stops it too.
+
+- **Languages**: only at the site's root, and with Polylang it searches every language unless `lang` names one (`/.well-known/search?q=pumps&lang=fi`); a language the site does not have is a 400. Each result's URL carries its language. `/fi/.well-known/search` is not served: an agent that read the endpoint on any page can use it as it is.
+- **Empty query**: a missing or empty `q` is a 400 with a short markdown note on how to search. Queries are cut at 200 characters and echoed escaped.
+- **Advertised** in every HTML page's `<head>` as `agent:instructions`, `agent:endpoint`, `agent:method` and `agent:documentation` meta tags, and in the markdown's frontmatter as an `agent:` block with the same entries.
+- **Caching**: the same `Cache-Control` as the markdown (`gds/llms/cache_control`), so a CDN caches each URL -- each query -- for an hour, with `X-Robots-Tag: noindex`. With sage-cachetags it carries the listed posts' surrogate keys and one for any change to a searchable post type, and is stored under its URL like the site's own search page; a URL longer than its store takes (191 characters) is left to expire.
+- Nothing is logged; the web server's access log records the URL, query included, as it does for the site's own search page.
+
+Web servers that deny dot-paths need `/.well-known/` let through to WordPress; WordPress' own nginx and Apache rules do.
+
 ## Filters
 
 | Filter | Default | Use |
@@ -47,11 +57,13 @@ Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carouse
 | `gds/llms_txt/organization` | the Organization in Yoast's home page schema | The Organization printed once in llms.txt and left out of pages. Return `[]` to print none and leave the pages' as they are. |
 | `gds/llms/markdown_json_ld` | the page's JSON-LD blocks, decoded and trimmed | The JSON-LD appended to the markdown. Return `false` to leave it out (`add_filter('gds/llms/markdown_json_ld', '__return_false')`), or only the blocks or nodes to keep. Gets the page's URL. |
 | `gds/llms/markdown_listing` | `null` | In `content` mode, the `WP_Query` arguments of what a page lists beneath its content when its template renders the listing (`['post_type' => 'case']`). Gets the page's `WP_Post`. |
-| `gds/llms/markdown_listing_item` | link, article date, product price, description | In a listing this package builds (archives in `content` mode), one post's line as HTML: add its author or a field. Gets the `WP_Post`. |
+| `gds/llms/markdown_listing_item` | link, article date, product price, description | In a listing this package builds (archives in `content` mode, search results), one post's line as HTML: add its author or a field. Gets the `WP_Post`. |
 | `gds/llms/markdown_per_page` | 100, or the listing's own size where larger or unlimited | Results per markdown page of a listing; for an archive, how many it may have to come whole on its first page. Gets the listing's `WP_Query`, or the Query Loop block. Return the size it has on the HTML page to leave it as it is. |
 | `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
 | `gds/llms/markdown_noindex` | `true` | Return `false` to serve no markdown at all for a post or term archive set to noindex. Gets the `WP_Post` or `WP_Term`. |
-| `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt and markdown responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
+| `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt, markdown and search responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
+| `gds/llms/search_enabled` | `true` | Return `false` to answer no `/.well-known/search` and advertise none. |
+| `gds/llms/search_per_page` | 10 | How many results a search answers with, at most 100. |
 
 ```php
 // What the business does, which nothing on the site states in one sentence.
