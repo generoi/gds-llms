@@ -88,13 +88,24 @@ class Format
     }
 
     /**
+     * Plain-text locale-formatted number.
+     *
+     * WordPress locales such as Finnish and Swedish set thousands_sep to the
+     * HTML entity `&nbsp;`, which leaks verbatim into Markdown and /llms.txt.
+     */
+    public static function number(int|float $number, int $decimals = 0): string
+    {
+        return self::text(number_format_i18n($number, $decimals));
+    }
+
+    /**
      * "64 results, page 1 of 8." -- one page of a listing cannot say how long
      * the listing is.
      */
     public static function resultCount(int $total, int $page, int $pages): string
     {
         /* translators: %s: number of results */
-        $count = sprintf(_n('%s result', '%s results', $total, 'gds-llms'), number_format_i18n($total));
+        $count = sprintf(_n('%s result', '%s results', $total, 'gds-llms'), self::number($total));
 
         return $pages > 1
             /* translators: 1: number of results, e.g. "64 results", 2: current page, 3: number of pages */

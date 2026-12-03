@@ -143,6 +143,13 @@ add_filter('gds/llms/search_provider', fn () => new GeneroWP\Llms\Search\RouterP
 
 - **Yoast SEO**: its own llms.txt is switched off, since a physical file it writes would shadow the rewrite rule.
 - **Rank Math**: where its llms.txt module is enabled, this package's llms.txt stands down entirely.
+- **WooCommerce UCP**: UCP checkout handoff sends shoppers to `/checkout/order-pay/<id>/?pay_for_order=true&key=...`, which does not tell the agent about WooCommerce's 10-minute guest email verification gate. Because `order-pay` shows only line items, totals and payment methods (no customer PII) and is already gated by the order key while pending, stores using UCP can skip email verification for `order-pay` while keeping `order-received` protected:
+
+```php
+add_filter('woocommerce_order_email_verification_required', function (bool $required, $order, string $context): bool {
+    return $context === 'order-pay' ? false : $required;
+}, 10, 3);
+```
 
 ## Translations
 

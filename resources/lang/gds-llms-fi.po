@@ -72,7 +72,7 @@ msgstr "Tuotteen markdown-version frontmatterin `add_to_cart`-kentässä ovat li
 #: src/Integrations/WooCommerce.php:124
 #, php-format
 msgid "AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
-msgstr "Tekoälyavustajat voivat hakea tuotteita ja koota vierasostakorin [Universal Commerce Protocol -profiilin](%s) kautta; asiakas viimeistelee tilauksen tässä verkkokaupassa."
+msgstr "Tekoälyavustajat voivat hakea tuotteita ja koota vierasostoskorin [Universal Commerce Protocol -profiilin](%s) kautta; asiakas viimeistelee tilauksen tässä verkkokaupassa."
 
 #. translators: 1: number of products, 2: list of category links
 #: src/LlmsTxt/Catalogue.php:121
