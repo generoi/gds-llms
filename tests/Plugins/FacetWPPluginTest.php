@@ -72,7 +72,7 @@ class FacetWPPluginTest extends PluginTestCase
             $this->assertTrue(FacetWP::isListing($query));
 
             FWP()->display->json = [];
-            $html = FWP()->display->render_facet(['name' => 'topics']);
+            $html = facetwp_display('facet', 'topics');
             $this->assertStringContainsString('facetwp-facet-topics', $html);
 
             FacetWP::capture();

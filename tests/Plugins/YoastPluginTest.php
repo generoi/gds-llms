@@ -67,14 +67,15 @@ class YoastPluginTest extends PluginTestCase
             $this->assertTrue($provider->isActive());
             $this->assertFalse($provider->isNoindex($listed));
             $hiddenMeta = YoastSEO()->meta->for_post($hidden->ID);
+            $rebuilt = YoastSEO()->classes->get('Yoast\\WP\\SEO\\Builders\\Indexable_Builder')->build_for_id_and_type($hidden->ID, 'post');
             $this->assertTrue(
                 $provider->isNoindex($hidden),
                 sprintf(
-                    'Expected hidden post to be noindex (post_meta=%s wpseo_meta=%s indexable_noindex=%s robots=%s).',
+                    'Expected hidden post to be noindex (post_meta=%s wpseo_meta=%s indexable=%s rebuilt=%s).',
                     var_export(get_post_meta($hidden->ID, '_yoast_wpseo_meta-robots-noindex', true), true),
                     var_export(\WPSEO_Meta::get_value('meta-robots-noindex', $hidden->ID), true),
-                    var_export($hiddenMeta ? $hiddenMeta->indexable->is_robots_noindex : 'NO_META', true),
-                    json_encode($hiddenMeta ? $hiddenMeta->robots : null),
+                    json_encode($hiddenMeta ? $hiddenMeta->indexable->as_array() : null),
+                    json_encode($rebuilt ? $rebuilt->as_array() : null),
                 ),
             );
             $this->assertTrue($provider->isNoindex($private));
