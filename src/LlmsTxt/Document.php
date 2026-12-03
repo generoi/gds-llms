@@ -5,6 +5,7 @@ namespace GeneroWP\Llms\LlmsTxt;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\RankMath;
+use GeneroWP\Llms\Integrations\TheSeoFramework;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
@@ -174,6 +175,10 @@ class Document
     public static function description(int $postId, bool $generated = true): string
     {
         $description = Yoast::description($postId);
+
+        if ($description === '') {
+            $description = TheSeoFramework::description($postId);
+        }
 
         if ($description === null) {
             return '';
@@ -383,6 +388,10 @@ class Document
             return home_url('/sitemap_index.xml');
         }
 
+        if ($tsf = TheSeoFramework::sitemapUrl()) {
+            return $tsf;
+        }
+
         return (string) get_sitemap_url('index');
     }
 
@@ -394,8 +403,8 @@ class Document
             $this->posts[] = $frontPage;
             $summary = self::description($frontPage, false);
         } else {
-            // A front page of latest posts is described in Yoast's settings.
-            $summary = Format::truncate(Format::text(Yoast::head()['description'] ?? ''));
+            // A front page of latest posts is described in SEO plugin settings.
+            $summary = Format::truncate(Format::text((Yoast::head()['description'] ?? '') ?: TheSeoFramework::homeDescription()));
         }
 
         return $summary ?: $this->tagline();

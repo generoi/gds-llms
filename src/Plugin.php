@@ -41,6 +41,7 @@ class Plugin
         Integrations\Relevanssi::register();
         Integrations\Yoast::register();
         Integrations\RankMath::register();
+        Integrations\TheSeoFramework::register();
 
         (new LlmsTxt\Endpoint)->register();
         (new Markdown\Endpoint)->register();

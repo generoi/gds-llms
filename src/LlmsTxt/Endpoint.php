@@ -8,6 +8,7 @@ use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\Kinsta;
 use GeneroWP\Llms\Integrations\Polylang;
 use GeneroWP\Llms\Integrations\RankMath;
+use GeneroWP\Llms\Integrations\TheSeoFramework;
 use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
 
@@ -58,9 +59,10 @@ class Endpoint
         // Yoast's description templates, used where a post has none of its own,
         // and its noindex defaults.
         'wpseo_titles',
-        // Yoast's per-term settings, and Rank Math's defaults: noindex.
+        // Yoast's per-term settings, Rank Math's and The SEO Framework's defaults.
         'wpseo_taxonomy_meta',
         'rank-math-options-titles',
+        TheSeoFramework::SETTINGS_OPTION,
     ];
 
     /**
@@ -468,7 +470,9 @@ class Endpoint
      */
     public function flushForPostMeta(int|array $metaId, int $postId, string $key): void
     {
-        if (! str_starts_with($key, self::META_PREFIX) && $key !== self::RANK_MATH_ROBOTS) {
+        $tsfKeys = [TheSeoFramework::POST_DESCRIPTION_KEY, TheSeoFramework::POST_NOINDEX_KEY];
+
+        if (! str_starts_with($key, self::META_PREFIX) && $key !== self::RANK_MATH_ROBOTS && ! in_array($key, $tsfKeys, true)) {
             return;
         }
 
@@ -483,7 +487,11 @@ class Endpoint
      */
     public function flushForTermMeta(int|array $metaId, int $termId, string $key): void
     {
-        if ($key === self::RANK_MATH_ROBOTS) {
+        $tsfTermKey = defined('THE_SEO_FRAMEWORK_TERM_OPTIONS')
+            ? (string) constant('THE_SEO_FRAMEWORK_TERM_OPTIONS')
+            : TheSeoFramework::TERM_META_KEY;
+
+        if ($key === self::RANK_MATH_ROBOTS || $key === $tsfTermKey) {
             $this->scheduleFlush();
         }
     }

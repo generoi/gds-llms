@@ -16,6 +16,14 @@ use GeneroWP\Llms\Markdown\Html;
  */
 class FacetWP
 {
+    /**
+     * Facet render output captured during `wp_footer`, before the output buffer
+     * display handler runs.
+     *
+     * @var array<string, mixed>|null
+     */
+    protected static ?array $captured = null;
+
     public static function isActive(): bool
     {
         return function_exists('FWP');
@@ -31,21 +39,55 @@ class FacetWP
     }
 
     /**
-     * $html with the facet placeholders FacetWP printed while rendering it
-     * filled in as links, relative to the listing at $base.
+     * Pre-render active facets during `wp_footer`, while nested output buffers
+     * are still allowed (theme filters like `facetwp_pager_html` may render
+     * Blade views that call `ob_start()`, which PHP forbids inside an output
+     * buffering display handler).
      */
-    public static function fill(string $html, string $base): string
+    public static function capture(): void
     {
         if (! self::isActive() || ! FWP()->display->active_facets) {
-            return $html;
+            return;
         }
 
+        self::$captured = self::renderActiveFacets();
+    }
+
+    public static function reset(): void
+    {
+        self::$captured = null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected static function renderActiveFacets(): array
+    {
         $request = FWP()->request;
         $overrides = $request->process_preload_overrides([
             'facets' => FWP()->display->active_facets,
             'extras' => FWP()->display->active_extras,
         ]);
-        $output = FWP()->facet->render($request->process_preload_data(false, $overrides));
+
+        return (array) FWP()->facet->render($request->process_preload_data(false, $overrides));
+    }
+
+    /**
+     * $html with the facet placeholders FacetWP printed while rendering it
+     * filled in as links, relative to the listing at $base.
+     */
+    public static function fill(string $html, string $base): string
+    {
+        $output = self::$captured;
+        self::$captured = null;
+
+        if ($output === null) {
+            if (! self::isActive() || ! FWP()->display->active_facets) {
+                return $html;
+            }
+
+            $output = self::renderActiveFacets();
+        }
 
         foreach ($output['facets'] ?? [] as $name => $facetHtml) {
             $facet = FWP()->helper->get_facet_by_name($name);

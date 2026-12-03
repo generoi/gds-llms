@@ -6,6 +6,7 @@ use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\FacetWP;
 use GeneroWP\Llms\Integrations\RankMath;
+use GeneroWP\Llms\Integrations\TheSeoFramework;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
@@ -182,12 +183,12 @@ class Endpoint
     }
 
     /**
-     * Whether Yoast or Rank Math sets a post or term to noindex.
+     * Whether Yoast, Rank Math or The SEO Framework sets a post or term to noindex.
      */
     public static function isNoindex(mixed $object): bool
     {
         return ($object instanceof WP_Post || $object instanceof WP_Term)
-            && (Yoast::isNoindex($object) || RankMath::isNoindex($object));
+            && (Yoast::isNoindex($object) || RankMath::isNoindex($object) || TheSeoFramework::isNoindex($object));
     }
 
     /**
@@ -294,6 +295,11 @@ class Endpoint
         if (self::url($path) === '') {
             $this->notFound();
         }
+
+        // Render FacetWP facets on wp_footer (outside the output buffer display
+        // handler) so theme filters that call ob_start() -- Blade views, for
+        // example -- do not trigger a PHP fatal error inside handleBuffer().
+        add_action('wp_footer', [FacetWP::class, 'capture'], PHP_INT_MAX);
 
         (new PageSource)->start(function (string $html) use ($path): string {
             $html = FacetWP::fill($html, $path);

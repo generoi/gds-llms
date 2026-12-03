@@ -117,7 +117,7 @@ class Converter
         foreach ($main->querySelectorAll('h1') as $heading) {
             $text = Format::text($heading->textContent);
 
-            if ($text !== '' && preg_match('/^'.preg_quote($text, '/').'(\s+[-–—|·•»]\s|$)/iu', $title)) {
+            if ($text !== '' && preg_match('/^'.preg_quote($text, '/').'(?::\s|\s+[-–—|·•»]\s|$)/iu', $title)) {
                 return true;
             }
         }
@@ -151,6 +151,7 @@ class Converter
         $this->cleanImages($main);
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
+        $this->removeEmptyPreBlocks($main);
         $this->cleanTables($main);
         $this->trimLineStarts($main);
         $this->keepCellLineBreaks($main);
@@ -559,6 +560,19 @@ class Converter
         foreach ($main->querySelectorAll('ul, ol') as $list) {
             if (! $list->firstElementChild) {
                 $list->remove();
+            }
+        }
+    }
+
+    /**
+     * An empty `<pre>` -- an untouched preformatted block -- would otherwise
+     * convert to an empty fenced code block.
+     */
+    protected function removeEmptyPreBlocks(Element $main): void
+    {
+        foreach ($main->querySelectorAll('pre') as $pre) {
+            if (Format::text($pre->textContent) === '') {
+                $pre->remove();
             }
         }
     }

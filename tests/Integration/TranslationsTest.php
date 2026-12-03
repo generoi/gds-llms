@@ -28,7 +28,7 @@ class TranslationsTest extends WP_UnitTestCase
         global $wp_locale_switcher;
         $this->originalSwitcher = $wp_locale_switcher;
 
-        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_SE']);
+        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_SE', 'it_IT']);
         $wp_locale_switcher = new WP_Locale_Switcher;
         $wp_locale_switcher->init();
     }
@@ -77,5 +77,17 @@ class TranslationsTest extends WP_UnitTestCase
         $this->assertStringContainsString('Språk: ', $body);
         $this->assertStringNotContainsString('Written in', $body);
         $this->assertSame('en_US', get_locale());
+    }
+
+    public function test_untranslated_locale_keeps_language_name_in_english(): void
+    {
+        if (! function_exists('locale_get_display_name')) {
+            $this->markTestSkipped('ext-intl is not installed.');
+        }
+
+        $body = (new Document)->build('it_IT');
+
+        $this->assertStringContainsString('Written in Italian (Italy).', $body);
+        $this->assertStringNotContainsString('italiano', $body);
     }
 }
