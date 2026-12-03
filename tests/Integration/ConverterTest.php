@@ -590,4 +590,28 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('Body', $markdown);
         $this->assertStringContainsString('byte', $markdown);
     }
+
+    public function test_elements_with_data_llms_ignore_are_dropped_unless_false(): void
+    {
+        $markdown = $this->convert(
+            '<article>'
+            .'<h1>Article</h1>'
+            .'<div data-llms-ignore><a href="/share/">Share</a></div>'
+            .'<div data-llms-ignore="">Copy link</div>'
+            .'<div data-llms-ignore="true">Print page</div>'
+            .'<p>Body<span data-llms-ignore> toolbar</span></p>'
+            .'<p data-llms-ignore="false">Kept lowercase</p>'
+            .'<p data-llms-ignore="FALSE">Kept uppercase</p>'
+            .'</article>'
+        );
+
+        $this->assertStringContainsString('# Article', $markdown);
+        $this->assertStringContainsString('Body', $markdown);
+        $this->assertStringContainsString('Kept lowercase', $markdown);
+        $this->assertStringContainsString('Kept uppercase', $markdown);
+        $this->assertStringNotContainsString('Share', $markdown);
+        $this->assertStringNotContainsString('Copy link', $markdown);
+        $this->assertStringNotContainsString('Print page', $markdown);
+        $this->assertStringNotContainsString('toolbar', $markdown);
+    }
 }
