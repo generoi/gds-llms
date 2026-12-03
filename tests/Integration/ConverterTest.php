@@ -400,6 +400,52 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Embedded: Company video](https://www.youtube.com/embed/abc)', $markdown);
     }
 
+    public function test_gds_media_cards_link_their_headlines(): void
+    {
+        $markdown = $this->convert(
+            '<gds-media-card href="https://example.test/a/"><div slot="headline">Div title</div></gds-media-card>'
+            .'<gds-media-card href="/reseptit/x/"><h2 slot="headline">Heading title</h2><div slot="description">Summary</div></gds-media-card>'
+            .'<gds-media-card href="/recept/y/"><div slot="content"><gds-heading role="heading" aria-level="4">Role title</gds-heading></div></gds-media-card>'
+            .'<gds-media-card href="/news/z/"><gds-heading slot="headline">Category</gds-heading><h3 slot="headline">Real title</h3></gds-media-card>'
+            .'<gds-media-card href="/attr/" headline="Attr title" description="Attr summary"></gds-media-card>'
+            .'<gds-media-card href="/labelled/" accessible-label="Labelled card"></gds-media-card>'
+            .'<gds-media-card href="/outer/"><h3 slot="headline"><a href="/inner/">Already linked</a></h3></gds-media-card>'
+            .'<gds-media-card href="/card-link/"><gds-link href="/headline-link/" slot="headline">Linked slot</gds-link></gds-media-card>'
+            .'<gds-media-card href="#"><div slot="headline">Hash card</div></gds-media-card>'
+        );
+
+        $this->assertStringContainsString('### [Div title](https://example.test/a/)', $markdown);
+        $this->assertStringContainsString("## [Heading title](https://example.com/reseptit/x/)\n\nSummary", $markdown);
+        $this->assertStringContainsString('#### [Role title](https://example.com/recept/y/)', $markdown);
+        $this->assertStringContainsString('### [Real title](https://example.com/news/z/)', $markdown);
+        $this->assertStringNotContainsString('[Category]', $markdown);
+        $this->assertStringContainsString("### [Attr title](https://example.com/attr/)\n\nAttr summary", $markdown);
+        $this->assertStringContainsString('[Labelled card](https://example.com/labelled/)', $markdown);
+        $this->assertStringContainsString('### [Already linked](https://example.com/inner/)', $markdown);
+        $this->assertStringContainsString('### [Linked slot](https://example.com/headline-link/)', $markdown);
+        $this->assertStringContainsString('Hash card', $markdown);
+        $this->assertStringNotContainsString('[Hash card]', $markdown);
+    }
+
+    public function test_gds_tags_links_and_logo_grid_items_become_links(): void
+    {
+        $markdown = $this->convert(
+            '<gds-tag-group><gds-tag href="/cat/soups/">Soups</gds-tag> <gds-tag>Plain</gds-tag></gds-tag-group>'
+            .'<p><gds-link href="/about/">About</gds-link> <gds-link href="/more/" accessible-label="Read more"></gds-link></p>'
+            .'<gds-logo-grid>'
+            .'<gds-logo-grid-item href="https://partner.example/" accessible-label="Partner A" image-url="/a.png"></gds-logo-grid-item>'
+            .'<gds-logo-grid-item href="/partner-b/" alt="Partner B" image-url="/b.png"></gds-logo-grid-item>'
+            .'<gds-logo-grid-item href="/decorative/" image-url="/c.png"></gds-logo-grid-item>'
+            .'</gds-logo-grid>'
+        );
+
+        $this->assertStringContainsString('[Soups](https://example.com/cat/soups/) Plain', $markdown);
+        $this->assertStringContainsString('[About](https://example.com/about/) [Read more](https://example.com/more/)', $markdown);
+        $this->assertStringContainsString('[Partner A](https://partner.example/)', $markdown);
+        $this->assertStringContainsString('[Partner B](https://example.com/partner-b/)', $markdown);
+        $this->assertStringNotContainsString('/decorative/', $markdown);
+    }
+
     public function test_videos_become_links(): void
     {
         $markdown = $this->convert(

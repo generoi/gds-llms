@@ -37,6 +37,7 @@ class Plugin
         Integrations\GravityForms::register();
         Integrations\WooCommerce::register();
         Integrations\GeneroCmp::register();
+        Integrations\GeneroDesignSystem::register();
         Integrations\Polylang::register();
         Integrations\Relevanssi::register();
         Integrations\Yoast::register();
