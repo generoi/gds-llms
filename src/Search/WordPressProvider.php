@@ -2,18 +2,16 @@
 
 namespace GeneroWP\Llms\Search;
 
-use GeneroWP\Llms\Integrations\Polylang;
-use GeneroWP\Llms\Integrations\WooCommerce;
-use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use GeneroWP\Llms\Integrations\CacheTags;
 use WP_Post;
 use WP_Query;
 
 /**
  * Core WordPress search provider backed by WP_Query.
  *
- * Respects public searchable post types, Yoast/Rank Math noindex, Polylang
- * language filtering, WooCommerce catalog visibility and out-of-stock rules,
- * and exposes built-in + site-registered filters.
+ * Keeps itself decoupled from third-party plugins: Polylang, WooCommerce and
+ * site code hook `gds/llms/search_filters`, `gds/llms/search_sorts`,
+ * `gds/llms/search_query_args` and `gds/llms/search_result`.
  */
 class WordPressProvider implements Provider
 {
@@ -35,6 +33,17 @@ class WordPressProvider implements Provider
         return array_values(apply_filters('gds/llms/search_post_types', $types));
     }
 
+    /**
+     * Post types this provider instance searches (overridden by subclasses such
+     * as WooCommerceProvider).
+     *
+     * @return string[]
+     */
+    public function searchablePostTypes(): array
+    {
+        return self::postTypes();
+    }
+
     public function supportsNaturalLanguage(): bool
     {
         return false;
@@ -47,23 +56,24 @@ class WordPressProvider implements Provider
     {
         $sorts = ['relevance', 'date'];
 
-        if ($this->hasProducts()) {
-            $sorts[] = 'price_asc';
-            $sorts[] = 'price_desc';
-        }
-
-        return $sorts;
+        /**
+         * Sort keys accepted by /.well-known/search.
+         *
+         * @param  string[]  $sorts
+         * @param  Provider  $provider
+         */
+        return array_values(array_unique(apply_filters('gds/llms/search_sorts', $sorts, $this)));
     }
 
     /**
-     * @return Filter[]
+     * @return FilterContract[]
      */
     public function filters(): array
     {
-        $postTypes = self::postTypes();
+        $postTypes = $this->searchablePostTypes();
         $filters = [];
 
-        if ($postTypes !== []) {
+        if (count($postTypes) > 1) {
             $filters[] = Filter::enum(
                 name: 'type',
                 label: 'Content type',
@@ -78,8 +88,13 @@ class WordPressProvider implements Provider
             );
         }
 
-        if (in_array('post', $postTypes, true) && taxonomy_exists('category')) {
-            $filters[] = Filter::taxonomy('category');
+        if (in_array('post', $postTypes, true)) {
+            if (taxonomy_exists('category')) {
+                $filters[] = Filter::taxonomy('category');
+            }
+            if (taxonomy_exists('post_tag')) {
+                $filters[] = Filter::taxonomy('post_tag', 'tag', 'Tag');
+            }
         }
 
         $filters[] = Filter::date(
@@ -108,81 +123,16 @@ class WordPressProvider implements Provider
             },
         );
 
-        if ($this->hasProducts()) {
-            if (taxonomy_exists('product_cat')) {
-                $filters[] = Filter::taxonomy(
-                    taxonomy: 'product_cat',
-                    label: 'Product category',
-                    description: 'Filter products by category slug',
-                );
-            }
-
-            $filters[] = Filter::number(
-                name: 'min_price',
-                label: 'Minimum price',
-                description: 'Minimum product price',
-                apply: static function (array $args, float $value): array {
-                    $args = self::restrictToProducts($args);
-                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                    $metaQuery[] = [
-                        'key' => '_price',
-                        'value' => $value,
-                        'compare' => '>=',
-                        'type' => 'DECIMAL(10,2)',
-                    ];
-                    $args['meta_query'] = $metaQuery;
-
-                    return $args;
-                },
-            );
-
-            $filters[] = Filter::number(
-                name: 'max_price',
-                label: 'Maximum price',
-                description: 'Maximum product price',
-                apply: static function (array $args, float $value): array {
-                    $args = self::restrictToProducts($args);
-                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                    $metaQuery[] = [
-                        'key' => '_price',
-                        'value' => $value,
-                        'compare' => '<=',
-                        'type' => 'DECIMAL(10,2)',
-                    ];
-                    $args['meta_query'] = $metaQuery;
-
-                    return $args;
-                },
-            );
-
-            $filters[] = Filter::boolean(
-                name: 'in_stock',
-                label: 'In stock',
-                description: 'Only products in stock',
-                apply: static function (array $args, bool $value): array {
-                    $args = self::restrictToProducts($args);
-                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                    $metaQuery[] = [
-                        'key' => '_stock_status',
-                        'value' => $value ? 'instock' : 'outofstock',
-                        'compare' => '=',
-                    ];
-                    $args['meta_query'] = $metaQuery;
-
-                    return $args;
-                },
-            );
-        }
-
         /**
          * Filters accepted by /.well-known/search.
          *
-         * Sites can add custom Filter::taxonomy(), Filter::meta(), Filter::enum()
-         * or drop built-in filters here.
+         * Integrations (Polylang, WooCommerce) and site code register custom
+         * FilterContract / QueryFilter instances here.
          *
-         * @param  Filter[]  $filters
+         * @param  FilterContract[]  $filters
+         * @param  Provider  $provider
          */
-        return array_values(apply_filters('gds/llms/search_filters', $filters));
+        return array_values(apply_filters('gds/llms/search_filters', $filters, $this));
     }
 
     public function search(Request $request): Response
@@ -195,7 +145,7 @@ class WordPressProvider implements Provider
         $hiddenCount = 0;
 
         foreach ($rawPosts as $post) {
-            if (Markdown::isNoindex($post)) {
+            if (! Endpoint::isPostVisible($post)) {
                 $hiddenCount++;
 
                 continue;
@@ -214,6 +164,7 @@ class WordPressProvider implements Provider
             total: $found,
             page: $request->page,
             pages: max(1, $pages),
+            cacheTags: [CacheTags::anyArchive($this->searchablePostTypes())],
         );
     }
 
@@ -224,12 +175,12 @@ class WordPressProvider implements Provider
      */
     protected function buildQueryArgs(Request $request): array
     {
-        // Ask for twice as many on page 1 so dropping noindex posts rarely leaves
-        // the first page short. Subsequent pages keep exact SQL pagination.
+        // Ask for twice as many on page 1 so dropping hidden/noindex posts rarely
+        // leaves the first page short. Subsequent pages keep exact SQL pagination.
         $fetchCount = $request->page === 1 ? $request->perPage * 2 : $request->perPage;
 
         $args = [
-            'post_type' => self::postTypes(),
+            'post_type' => $this->searchablePostTypes(),
             'post_status' => 'publish',
             'posts_per_page' => $fetchCount,
             'paged' => $request->page,
@@ -241,33 +192,25 @@ class WordPressProvider implements Provider
             $args['s'] = $request->query;
         }
 
-        // '' is every language to Polylang, which otherwise searches the current one.
-        if (Polylang::isActive()) {
-            $args['lang'] = $request->language;
-        }
-
-        // Apply each active filter's query callback.
         foreach ($request->filters as $name => $value) {
             $definition = $request->filterDefinitions[$name] ?? null;
-            if ($definition instanceof Filter) {
-                $args = $definition->applyToQuery($args, $value);
+            if ($definition instanceof QueryFilter) {
+                $args = $definition->applyToQuery($args, $value, $request);
             }
         }
 
-        // Apply sorting.
         $args = $this->applySort($args, $request);
-
-        // Enforce WooCommerce catalog visibility & hide-out-of-stock rules when
-        // products can appear in the query.
-        $args = $this->applyWooCommerceVisibility($args, $request);
 
         /**
          * WP_Query arguments for /.well-known/search before execution.
          *
+         * Integrations (Polylang, WooCommerce) and site code adjust query args here.
+         *
          * @param  array<string, mixed>  $args
          * @param  Request  $request
+         * @param  Provider  $provider
          */
-        return apply_filters('gds/llms/search_query_args', $args, $request);
+        return apply_filters('gds/llms/search_query_args', $args, $request, $this);
     }
 
     /**
@@ -295,78 +238,11 @@ class WordPressProvider implements Provider
      */
     protected function applySort(array $args, Request $request): array
     {
-        $sort = $request->sort;
-
-        if ($sort === 'date' || ($sort === '' && $request->query === '')) {
+        if ($request->sort === 'date' || ($request->sort === '' && $request->query === '')) {
             $args['orderby'] = 'date';
             $args['order'] = 'DESC';
-        } elseif ($sort === 'price_asc' || $sort === 'price_desc') {
-            $args = self::restrictToProducts($args);
-            $args['meta_key'] = '_price';
-            $args['orderby'] = 'meta_value_num';
-            $args['order'] = $sort === 'price_asc' ? 'ASC' : 'DESC';
         }
 
         return $args;
-    }
-
-    /**
-     * Exclude hidden/excluded-from-search products and (when configured in
-     * WooCommerce settings) out-of-stock products, without dropping non-product
-     * post types in mixed queries.
-     *
-     * @param  array<string, mixed>  $args
-     * @return array<string, mixed>
-     */
-    protected function applyWooCommerceVisibility(array $args, Request $request): array
-    {
-        $postTypes = (array) ($args['post_type'] ?? []);
-        if (! in_array('product', $postTypes, true) || ! taxonomy_exists('product_visibility')) {
-            return $args;
-        }
-
-        $excluded = [$request->query !== '' ? 'exclude-from-search' : 'exclude-from-catalog'];
-
-        if (
-            get_option('woocommerce_hide_out_of_stock_items') === 'yes'
-            && $request->filter('in_stock') !== false
-        ) {
-            $excluded[] = 'outofstock';
-        }
-
-        $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
-        $taxQuery[] = [
-            'taxonomy' => 'product_visibility',
-            'field' => 'name',
-            'terms' => $excluded,
-            'operator' => 'NOT IN',
-        ];
-        $args['tax_query'] = $taxQuery;
-
-        return $args;
-    }
-
-    /**
-     * Narrow post_type to `product` when a product-specific filter or sort is used.
-     *
-     * @param  array<string, mixed>  $args
-     * @return array<string, mixed>
-     */
-    protected static function restrictToProducts(array $args): array
-    {
-        $types = (array) ($args['post_type'] ?? []);
-        if ($types === [] || in_array('product', $types, true)) {
-            $args['post_type'] = ['product'];
-        }
-
-        return $args;
-    }
-
-    protected function hasProducts(): bool
-    {
-        $postTypes = self::postTypes();
-
-        return in_array('product', $postTypes, true)
-            && (WooCommerce::isActive() || taxonomy_exists('product_cat') || taxonomy_exists('product_visibility'));
     }
 }

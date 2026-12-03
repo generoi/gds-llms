@@ -2,9 +2,8 @@
 
 namespace GeneroWP\Llms\Search;
 
+use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\FacetWP;
-use GeneroWP\Llms\Integrations\Polylang;
-use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use WP_Post;
 use WP_Query;
 
@@ -81,7 +80,7 @@ class FacetWPProvider implements Provider
     }
 
     /**
-     * @return Filter[]
+     * @return FilterContract[]
      */
     public function filters(): array
     {
@@ -116,7 +115,8 @@ class FacetWPProvider implements Provider
             $filters[] = Filter::string($param, $label, $multiple, sprintf('Filter by %s', strtolower($label)));
         }
 
-        return $filters;
+        /** @var FilterContract[] */
+        return array_values(apply_filters('gds/llms/search_filters', $filters, $this));
     }
 
     public function search(Request $request): Response
@@ -137,10 +137,6 @@ class FacetWPProvider implements Provider
             $queryArgs['s'] = $request->query;
         }
 
-        if (Polylang::isActive()) {
-            $queryArgs['lang'] = $request->language;
-        }
-
         if ($request->sort === 'date' || ($request->sort === '' && $request->query === '')) {
             $queryArgs['orderby'] = 'date';
             $queryArgs['order'] = 'DESC';
@@ -156,9 +152,20 @@ class FacetWPProvider implements Provider
         }
 
         foreach ($request->filters as $param => $value) {
-            $facetName = $this->paramToFacet[$param] ?? $param;
-            $selected[$facetName] = is_array($value) ? array_values($value) : [(string) $value];
+            if (isset($this->paramToFacet[$param])) {
+                $facetName = $this->paramToFacet[$param];
+                $selected[$facetName] = is_array($value) ? array_values($value) : [(string) $value];
+            } else {
+                // Non-facet filters added via hooks (e.g. Polylang `lang`) apply to query_args.
+                $definition = $request->filterDefinitions[$param] ?? null;
+                if ($definition instanceof QueryFilter) {
+                    $queryArgs = $definition->applyToQuery($queryArgs, $value, $request);
+                }
+            }
         }
+
+        /** @var array<string, mixed> $queryArgs */
+        $queryArgs = apply_filters('gds/llms/search_query_args', $queryArgs, $request, $this);
 
         $params = [
             'facets' => $selected,
@@ -179,7 +186,7 @@ class FacetWPProvider implements Provider
         $posts = $query instanceof WP_Query
             ? array_values(array_filter(
                 $query->posts,
-                static fn ($post) => $post instanceof WP_Post && ! Markdown::isNoindex($post),
+                static fn ($post) => $post instanceof WP_Post && Endpoint::isPostVisible($post),
             ))
             : [];
 
@@ -194,6 +201,7 @@ class FacetWPProvider implements Provider
             : max(1, (int) ceil($total / max(1, $request->perPage)));
 
         $facets = $this->buildFacets($output);
+        $postTypes = array_values(array_filter((array) ($queryArgs['post_type'] ?? []), 'is_string'));
 
         return new Response(
             results: $results,
@@ -201,6 +209,7 @@ class FacetWPProvider implements Provider
             page: $request->page,
             pages: $pages,
             facets: $facets,
+            cacheTags: $postTypes !== [] ? [CacheTags::anyArchive($postTypes)] : [],
         );
     }
 

@@ -13,9 +13,9 @@ interface Provider
     public function search(Request $request): Response;
 
     /**
-     * Query filters this provider accepts (in addition to q, lang, page, sort).
+     * Query filters this provider accepts (in addition to q, page, sort).
      *
-     * @return Filter[]
+     * @return FilterContract[]
      */
     public function filters(): array;
 

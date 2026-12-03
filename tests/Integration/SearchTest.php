@@ -10,9 +10,11 @@ use GeneroWP\Llms\Search\Endpoint as Search;
 use GeneroWP\Llms\Search\Facet;
 use GeneroWP\Llms\Search\Filter;
 use GeneroWP\Llms\Search\Provider;
+use GeneroWP\Llms\Search\QueryFilter;
 use GeneroWP\Llms\Search\Request;
 use GeneroWP\Llms\Search\Response;
 use GeneroWP\Llms\Search\Result;
+use GeneroWP\Llms\Search\WooCommerceProvider;
 use GeneroWP\Llms\Search\WordPressProvider;
 use WP;
 use WP_UnitTestCase;
@@ -49,6 +51,12 @@ class SearchTest extends WP_UnitTestCase
         }
         if (! taxonomy_exists('product_cat')) {
             register_taxonomy('product_cat', 'product', ['public' => true, 'label' => 'Product categories']);
+        }
+        if (! taxonomy_exists('product_tag')) {
+            register_taxonomy('product_tag', 'product', ['public' => true, 'label' => 'Product tags']);
+        }
+        if (! taxonomy_exists('product_brand')) {
+            register_taxonomy('product_brand', 'product', ['public' => true, 'label' => 'Product brands']);
         }
         if (! taxonomy_exists('product_visibility')) {
             register_taxonomy('product_visibility', 'product', ['public' => false]);
@@ -320,6 +328,130 @@ class SearchTest extends WP_UnitTestCase
         $this->assertSame([$cheap], wp_list_pluck($capped['posts'], 'ID'));
     }
 
+    public function test_woocommerce_expanded_filters_sorts_and_attributes(): void
+    {
+        $this->registerProductSchema();
+        register_taxonomy('pa_capacity', 'product', ['public' => true, 'label' => 'Capacity']);
+        $brand = wp_insert_term('Silverstone', 'product_brand', ['slug' => 'silverstone']);
+        $brandId = is_array($brand) ? (int) $brand['term_id'] : 0;
+        $cap = wp_insert_term('4T', 'pa_capacity', ['slug' => '4t']);
+        $capId = is_array($cap) ? (int) $cap['term_id'] : 0;
+
+        $featuredSale = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Silverstone Pro']);
+        update_post_meta($featuredSale, '_sku', 'SS-4000');
+        update_post_meta($featuredSale, '_sale_price', '1990');
+        update_post_meta($featuredSale, '_wc_average_rating', '4.80');
+        update_post_meta($featuredSale, 'total_sales', '50');
+        wp_set_object_terms($featuredSale, ['featured'], 'product_visibility');
+        wp_set_object_terms($featuredSale, [$brandId], 'product_brand');
+        wp_set_object_terms($featuredSale, [$capId], 'pa_capacity');
+
+        $regular = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Basic Lift']);
+        update_post_meta($regular, '_sku', 'BL-1000');
+        update_post_meta($regular, '_wc_average_rating', '3.50');
+        update_post_meta($regular, 'total_sales', '120');
+
+        add_filter('gds/llms/search_woocommerce_attributes', fn () => ['pa_capacity' => 'Capacity']);
+
+        $this->assertSame([$featuredSale], wp_list_pluck((new Search)->handle(['sku' => 'SS-4000'])['posts'], 'ID'));
+        $this->assertSame([$featuredSale], wp_list_pluck((new Search)->handle(['on_sale' => 'true'])['posts'], 'ID'));
+        $this->assertSame([$featuredSale], wp_list_pluck((new Search)->handle(['featured' => 'true'])['posts'], 'ID'));
+        $this->assertSame([$featuredSale], wp_list_pluck((new Search)->handle(['min_rating' => '4.5'])['posts'], 'ID'));
+        $this->assertSame([$featuredSale], wp_list_pluck((new Search)->handle(['product_brand' => 'silverstone', 'pa_capacity' => '4t'])['posts'], 'ID'));
+
+        $byPopularity = (new Search)->handle(['type' => 'product', 'sort' => 'popularity']);
+        $this->assertSame([$regular, $featuredSale], wp_list_pluck($byPopularity['posts'], 'ID'));
+
+        $byRating = (new Search)->handle(['type' => 'product', 'sort' => 'rating']);
+        $this->assertSame([$featuredSale, $regular], wp_list_pluck($byRating['posts'], 'ID'));
+    }
+
+    public function test_woocommerce_provider_is_product_only_and_matches_exact_skus_respecting_stock(): void
+    {
+        $this->registerProductSchema();
+        self::factory()->post->create(['post_type' => 'post', 'post_title' => 'HM250 blog article']);
+        $product = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Silverstone Hydraulic Lift']);
+        update_post_meta($product, '_sku', 'HM250');
+
+        $provider = new WooCommerceProvider(useRelevanssi: false);
+        $filterNames = array_map(fn ($f) => $f->name(), $provider->filters());
+        $this->assertNotContains('type', $filterNames);
+        $this->assertNotContains('category', $filterNames);
+        $this->assertContains('product_cat', $filterNames);
+        $this->assertContains('sku', $filterNames);
+
+        // Exact SKU query finds the product even though "HM250" is not in the title.
+        $found = (new Search)->handle(['q' => 'HM250'], $provider);
+        $this->assertSame([$product], wp_list_pluck($found['posts'], 'ID'));
+
+        // Out-of-stock SKU is excluded when WooCommerce hides out-of-stock items.
+        wp_set_object_terms($product, ['outofstock'], 'product_visibility');
+        update_option('woocommerce_hide_out_of_stock_items', 'yes');
+        $hidden = (new Search)->handle(['q' => 'HM250'], $provider);
+        $this->assertSame([], $hidden['posts']);
+    }
+
+    public function test_natural_language_facets_and_query_filter_contract_are_hookable_on_any_provider(): void
+    {
+        $post = self::factory()->post->create(['post_title' => 'Nordic Pump']);
+        update_post_meta($post, 'region', 'nordic');
+
+        // Any site can enable natural-language instructions on WordPressProvider without subclassing.
+        add_filter('gds/llms/search_supports_natural_language', '__return_true');
+        $this->assertStringContainsString('natural-language queries', Search::advertisement()['instructions']);
+
+        // Any site can inject refinement facets on WordPressProvider (not only FacetWP).
+        add_filter('gds/llms/search_facets', fn (array $facets) => [
+            ...$facets,
+            new Facet('type', 'Content type', [['value' => 'post', 'label' => 'Posts', 'count' => 1]]),
+        ]);
+
+        // Custom QueryFilter implementation works identically to Filter::* factories.
+        add_filter('gds/llms/search_filters', function (array $filters): array {
+            $filters[] = new class implements QueryFilter
+            {
+                public function name(): string
+                {
+                    return 'region';
+                }
+
+                public function label(): string
+                {
+                    return 'Region';
+                }
+
+                public function parse(mixed $raw): mixed
+                {
+                    return is_string($raw) && trim($raw) !== '' ? trim($raw) : null;
+                }
+
+                public function formatValue(mixed $value): string
+                {
+                    return (string) $value;
+                }
+
+                public function describe(): string
+                {
+                    return '- `region`: Filter by region';
+                }
+
+                public function applyToQuery(array $args, mixed $value, Request $request): array
+                {
+                    $args['meta_query'] = [['key' => 'region', 'value' => $value]];
+
+                    return $args;
+                }
+            };
+
+            return $filters;
+        });
+
+        $response = (new Search)->handle(['q' => 'Pump', 'region' => 'nordic']);
+        $this->assertSame([$post], wp_list_pluck($response['posts'], 'ID'));
+        $this->assertStringContainsString('## Refine search', $response['body']);
+        $this->assertStringContainsString('**Content type:** [Posts (1)]', $response['body']);
+    }
+
     public function test_custom_search_provider_and_natural_language_advertisement(): void
     {
         $provider = new class implements Provider
@@ -333,9 +465,11 @@ class SearchTest extends WP_UnitTestCase
                             url: 'https://example.com/manual/',
                             markdownUrl: 'https://example.com/manual/md/',
                             snippet: 'Matched chunk from vector index.',
-                            price: '99,00 €',
-                            availability: 'in stock',
-                            sku: 'MAN-1',
+                            meta: [
+                                'price' => '99,00 €',
+                                'availability' => 'in stock',
+                                'sku' => 'SKU: MAN-1',
+                            ],
                         ),
                     ],
                     total: 1,
@@ -438,13 +572,20 @@ class SearchTest extends WP_UnitTestCase
     }
 
     /**
-     * Without Polylang `lang` means nothing; the site has one language.
+     * Without Polylang `lang` is not registered as a filter and is ignored.
      */
     public function test_lang_is_ignored_without_polylang(): void
     {
-        $_GET['lang'] = 'fi';
+        $filterNames = array_map(fn ($f) => $f->name(), Search::provider()->filters());
+        $this->assertNotContains('lang', $filterNames);
 
-        $this->assertSame('', Search::requestedLanguage());
+        $onlyLang = (new Search)->handle(['lang' => 'fi']);
+        $this->assertSame(400, $onlyLang['status']);
+
+        $post = self::factory()->post->create(['post_title' => 'Pumps']);
+        $withQuery = (new Search)->handle(['q' => 'pumps', 'lang' => 'fi']);
+        $this->assertSame(200, $withQuery['status']);
+        $this->assertSame([$post], wp_list_pluck($withQuery['posts'], 'ID'));
     }
 
     public function test_only_its_own_path_is_taken_over(): void

@@ -6,12 +6,13 @@ use Closure;
 use InvalidArgumentException;
 
 /**
- * A query parameter an agent can pass to /.well-known/search to narrow results.
+ * Declarative implementation of QueryFilter for /.well-known/search.
  *
- * Each filter knows how to validate its own input, describe itself in the
- * endpoint's usage documentation, and optionally apply itself to WP_Query args.
+ * Covers the common parameter shapes (enum, taxonomy, number, boolean, date,
+ * range, string, post meta) while sites and plugins can also implement
+ * FilterContract / QueryFilter directly for custom behaviour.
  */
-class Filter
+class Filter implements QueryFilter
 {
     public const TYPE_ENUM = 'enum';
 
@@ -29,7 +30,7 @@ class Filter
 
     /**
      * @param  string[]  $values  Allowed values for enum filters, or example values.
-     * @param  (Closure(array<string, mixed>, mixed): array<string, mixed>)|null  $apply
+     * @param  (Closure(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
      */
     public function __construct(
         public readonly string $name,
@@ -41,9 +42,19 @@ class Filter
         protected readonly ?Closure $apply = null,
     ) {}
 
+    public function name(): string
+    {
+        return $this->name;
+    }
+
+    public function label(): string
+    {
+        return $this->label;
+    }
+
     /**
      * @param  string[]  $values
-     * @param  (callable(array<string, mixed>, mixed): array<string, mixed>)|null  $apply
+     * @param  (callable(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
      */
     public static function enum(
         string $name,
@@ -99,7 +110,7 @@ class Filter
     }
 
     /**
-     * @param  (callable(array<string, mixed>, float): array<string, mixed>)|null  $apply
+     * @param  (callable(array<string, mixed>, float, Request): array<string, mixed>)|null  $apply
      */
     public static function number(
         string $name,
@@ -117,7 +128,7 @@ class Filter
     }
 
     /**
-     * @param  (callable(array<string, mixed>, bool): array<string, mixed>)|null  $apply
+     * @param  (callable(array<string, mixed>, bool, Request): array<string, mixed>)|null  $apply
      */
     public static function boolean(
         string $name,
@@ -135,7 +146,7 @@ class Filter
     }
 
     /**
-     * @param  (callable(array<string, mixed>, string): array<string, mixed>)|null  $apply
+     * @param  (callable(array<string, mixed>, string, Request): array<string, mixed>)|null  $apply
      */
     public static function date(
         string $name,
@@ -155,7 +166,7 @@ class Filter
     /**
      * A `min,max` numeric or date range filter (e.g. for FacetWP sliders).
      *
-     * @param  (callable(array<string, mixed>, array{0: string, 1: string}): array<string, mixed>)|null  $apply
+     * @param  (callable(array<string, mixed>, array{0: string, 1: string}, Request): array<string, mixed>)|null  $apply
      */
     public static function range(
         string $name,
@@ -173,7 +184,7 @@ class Filter
     }
 
     /**
-     * @param  (callable(array<string, mixed>, mixed): array<string, mixed>)|null  $apply
+     * @param  (callable(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
      */
     public static function string(
         string $name,
@@ -226,11 +237,6 @@ class Filter
         );
     }
 
-    /**
-     * Parse and validate a raw query-string or JSON value.
-     *
-     * Returns null when the input is empty; throws InvalidArgumentException when invalid.
-     */
     public function parse(mixed $raw): mixed
     {
         if ($raw === null || $raw === '' || $raw === []) {
@@ -248,9 +254,6 @@ class Filter
         };
     }
 
-    /**
-     * Format a parsed filter value back to its canonical query-string representation.
-     */
     public function formatValue(mixed $value): string
     {
         if (is_bool($value)) {
@@ -265,19 +268,14 @@ class Filter
     }
 
     /**
-     * Apply this filter to WP_Query arguments.
-     *
      * @param  array<string, mixed>  $args
      * @return array<string, mixed>
      */
-    public function applyToQuery(array $args, mixed $value): array
+    public function applyToQuery(array $args, mixed $value, Request $request): array
     {
-        return $this->apply ? ($this->apply)($args, $value) : $args;
+        return $this->apply ? ($this->apply)($args, $value, $request) : $args;
     }
 
-    /**
-     * One-line Markdown description for the endpoint's usage doc.
-     */
     public function describe(): string
     {
         $parts = [];

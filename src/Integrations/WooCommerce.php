@@ -6,6 +6,12 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Dom\Element;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Markdown\Html;
+use GeneroWP\Llms\Search\Filter;
+use GeneroWP\Llms\Search\FilterContract;
+use GeneroWP\Llms\Search\Provider;
+use GeneroWP\Llms\Search\Request;
+use GeneroWP\Llms\Search\Result;
+use GeneroWP\Llms\Search\WordPressProvider;
 use WP_Post;
 
 class WooCommerce
@@ -14,6 +20,10 @@ class WooCommerce
     {
         add_action('gds/llms/markdown_dom', [self::class, 'clean']);
         add_filter('gds/llms/markdown_content', [self::class, 'productDetails'], 10, 2);
+        add_filter('gds/llms/search_filters', [self::class, 'searchFilters'], 10, 2);
+        add_filter('gds/llms/search_sorts', [self::class, 'searchSorts'], 10, 2);
+        add_filter('gds/llms/search_query_args', [self::class, 'searchQueryArgs'], 10, 3);
+        add_filter('gds/llms/search_result', [self::class, 'searchResult'], 10, 2);
     }
 
     /**
@@ -277,5 +287,445 @@ class WooCommerce
         }
 
         return $head;
+    }
+
+    /**
+     * Register WooCommerce product filters on WP_Query-backed search providers
+     * (WordPressProvider, RelevanssiProvider, WooCommerceProvider) when products
+     * are searchable.
+     *
+     * @param  FilterContract[]  $filters
+     * @return FilterContract[]
+     */
+    public static function searchFilters(array $filters, Provider $provider): array
+    {
+        if (! self::hasSearchableProducts($provider)) {
+            return $filters;
+        }
+
+        if (taxonomy_exists('product_cat')) {
+            $filters[] = Filter::taxonomy(
+                taxonomy: 'product_cat',
+                label: 'Product category',
+                description: 'Filter products by category slug',
+            );
+        }
+
+        if (taxonomy_exists('product_tag')) {
+            $filters[] = Filter::taxonomy(
+                taxonomy: 'product_tag',
+                label: 'Product tag',
+                description: 'Filter products by tag slug',
+            );
+        }
+
+        if (taxonomy_exists('product_brand')) {
+            $filters[] = Filter::taxonomy(
+                taxonomy: 'product_brand',
+                label: 'Product brand',
+                description: 'Filter products by brand slug',
+            );
+        }
+
+        foreach (self::attributeTaxonomies() as $taxonomy => $label) {
+            $filters[] = Filter::taxonomy(
+                taxonomy: $taxonomy,
+                param: $taxonomy,
+                label: $label,
+                description: sprintf('Filter products by %s attribute slug', strtolower($label)),
+            );
+        }
+
+        $filters[] = Filter::string(
+            name: 'sku',
+            label: 'SKU',
+            multiple: false,
+            description: 'Filter products by SKU',
+            apply: static function (array $args, mixed $value): array {
+                $sku = trim((string) $value);
+                $args = self::restrictToProducts($args);
+
+                if (function_exists('wc_get_product_id_by_sku')) {
+                    $exactId = wc_get_product_id_by_sku($sku);
+                    if ($exactId > 0) {
+                        return self::intersectPostIn($args, [$exactId]);
+                    }
+                }
+
+                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                $metaQuery[] = [
+                    'key' => '_sku',
+                    'value' => $sku,
+                    'compare' => 'LIKE',
+                ];
+                $args['meta_query'] = $metaQuery;
+
+                return $args;
+            },
+        );
+
+        $filters[] = Filter::number(
+            name: 'min_price',
+            label: 'Minimum price',
+            description: 'Minimum product price',
+            apply: static function (array $args, float $value): array {
+                $args = self::restrictToProducts($args);
+                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                $metaQuery[] = [
+                    'key' => '_price',
+                    'value' => $value,
+                    'compare' => '>=',
+                    'type' => 'DECIMAL(10,2)',
+                ];
+                $args['meta_query'] = $metaQuery;
+
+                return $args;
+            },
+        );
+
+        $filters[] = Filter::number(
+            name: 'max_price',
+            label: 'Maximum price',
+            description: 'Maximum product price',
+            apply: static function (array $args, float $value): array {
+                $args = self::restrictToProducts($args);
+                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                $metaQuery[] = [
+                    'key' => '_price',
+                    'value' => $value,
+                    'compare' => '<=',
+                    'type' => 'DECIMAL(10,2)',
+                ];
+                $args['meta_query'] = $metaQuery;
+
+                return $args;
+            },
+        );
+
+        $filters[] = Filter::boolean(
+            name: 'in_stock',
+            label: 'In stock',
+            description: 'Only products in stock',
+            apply: static function (array $args, bool $value): array {
+                $args = self::restrictToProducts($args);
+                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                $metaQuery[] = [
+                    'key' => '_stock_status',
+                    'value' => $value ? 'instock' : 'outofstock',
+                    'compare' => '=',
+                ];
+                $args['meta_query'] = $metaQuery;
+
+                return $args;
+            },
+        );
+
+        $filters[] = Filter::boolean(
+            name: 'on_sale',
+            label: 'On sale',
+            description: 'Only products currently on sale',
+            apply: static function (array $args, bool $value): array {
+                $args = self::restrictToProducts($args);
+
+                if (function_exists('wc_get_product_ids_on_sale')) {
+                    $saleIds = array_values(array_filter(array_map('intval', wc_get_product_ids_on_sale())));
+                    if ($value) {
+                        return self::intersectPostIn($args, $saleIds !== [] ? $saleIds : [0]);
+                    }
+                    if ($saleIds !== []) {
+                        $notIn = isset($args['post__not_in']) && is_array($args['post__not_in']) ? $args['post__not_in'] : [];
+                        $args['post__not_in'] = array_values(array_unique([...$notIn, ...$saleIds]));
+                    }
+
+                    return $args;
+                }
+
+                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                $metaQuery[] = $value
+                    ? ['key' => '_sale_price', 'value' => 0, 'compare' => '>', 'type' => 'DECIMAL(10,2)']
+                    : [
+                        'relation' => 'OR',
+                        ['key' => '_sale_price', 'compare' => 'NOT EXISTS'],
+                        ['key' => '_sale_price', 'value' => '', 'compare' => '='],
+                    ];
+                $args['meta_query'] = $metaQuery;
+
+                return $args;
+            },
+        );
+
+        if (taxonomy_exists('product_visibility')) {
+            $filters[] = Filter::boolean(
+                name: 'featured',
+                label: 'Featured',
+                description: 'Only featured products',
+                apply: static function (array $args, bool $value): array {
+                    $args = self::restrictToProducts($args);
+                    $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
+                    $termIds = function_exists('wc_get_product_visibility_term_ids') ? wc_get_product_visibility_term_ids() : [];
+
+                    $taxQuery[] = isset($termIds['featured'])
+                        ? [
+                            'taxonomy' => 'product_visibility',
+                            'field' => 'term_taxonomy_id',
+                            'terms' => [(int) $termIds['featured']],
+                            'operator' => $value ? 'IN' : 'NOT IN',
+                        ]
+                        : [
+                            'taxonomy' => 'product_visibility',
+                            'field' => 'name',
+                            'terms' => ['featured'],
+                            'operator' => $value ? 'IN' : 'NOT IN',
+                        ];
+                    $args['tax_query'] = $taxQuery;
+
+                    return $args;
+                },
+            );
+        }
+
+        $filters[] = Filter::number(
+            name: 'min_rating',
+            label: 'Minimum rating',
+            description: 'Minimum average product rating (1–5)',
+            apply: static function (array $args, float $value): array {
+                $args = self::restrictToProducts($args);
+                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                $metaQuery[] = [
+                    'key' => '_wc_average_rating',
+                    'value' => $value,
+                    'compare' => '>=',
+                    'type' => 'DECIMAL(3,2)',
+                ];
+                $args['meta_query'] = $metaQuery;
+
+                return $args;
+            },
+        );
+
+        return $filters;
+    }
+
+    /**
+     * Add WooCommerce catalog sort keys when products are searchable.
+     *
+     * @param  string[]  $sorts
+     * @return string[]
+     */
+    public static function searchSorts(array $sorts, Provider $provider): array
+    {
+        if (! self::hasSearchableProducts($provider)) {
+            return $sorts;
+        }
+
+        return [...$sorts, 'price_asc', 'price_desc', 'popularity', 'rating'];
+    }
+
+    /**
+     * Apply WooCommerce catalog visibility, hide-out-of-stock setting and
+     * product sort ordering to WP_Query args.
+     *
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    public static function searchQueryArgs(array $args, Request $request, Provider $provider): array
+    {
+        if (! $provider instanceof WordPressProvider) {
+            return $args;
+        }
+
+        $args = self::applyProductSort($args, $request);
+        $args = self::applyCatalogVisibility($args, $request);
+
+        return $args;
+    }
+
+    /**
+     * Attach product price, availability and SKU badges to search results.
+     */
+    public static function searchResult(Result $result, WP_Post $post): Result
+    {
+        if ($post->post_type !== 'product') {
+            return $result;
+        }
+
+        $meta = $result->meta;
+        if (($price = self::priceText($post)) !== '') {
+            $meta['price'] = $price;
+        }
+
+        if (function_exists('wc_get_product') && ($product = wc_get_product($post))) {
+            if (($availability = self::availabilityText($product)) !== '') {
+                $meta['availability'] = $availability;
+            }
+            if (($sku = (string) $product->get_sku()) !== '') {
+                $meta['sku'] = 'SKU: '.$sku;
+            }
+        }
+
+        return $meta !== $result->meta ? $result->with(meta: $meta) : $result;
+    }
+
+    /**
+     * Public global product attribute taxonomies (`pa_*`), keyed taxonomy => label.
+     *
+     * @return array<string, string>
+     */
+    protected static function attributeTaxonomies(): array
+    {
+        $attributes = [];
+
+        if (function_exists('wc_get_attribute_taxonomies')) {
+            foreach (wc_get_attribute_taxonomies() as $attribute) {
+                $taxonomy = 'pa_'.$attribute->attribute_name;
+                if (taxonomy_exists($taxonomy)) {
+                    $attributes[$taxonomy] = (string) ($attribute->attribute_label ?: $attribute->attribute_name);
+                }
+            }
+        }
+
+        /**
+         * Global WooCommerce product attribute taxonomies (`pa_*` => label)
+         * exposed as filters on /.well-known/search.
+         *
+         * @param  array<string, string>  $attributes
+         */
+        return apply_filters('gds/llms/search_woocommerce_attributes', $attributes);
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    protected static function applyProductSort(array $args, Request $request): array
+    {
+        $sort = $request->sort;
+
+        if (! in_array($sort, ['price_asc', 'price_desc', 'popularity', 'rating'], true)) {
+            return $args;
+        }
+
+        $args = self::restrictToProducts($args);
+
+        if (function_exists('WC')) {
+            $wcOrderby = match ($sort) {
+                'price_asc' => 'price',
+                'price_desc' => 'price-desc',
+                'popularity' => 'popularity',
+                'rating' => 'rating',
+            };
+            $ordering = WC()->query->get_catalog_ordering_args($wcOrderby);
+            if (! empty($ordering['orderby'])) {
+                $args['orderby'] = $ordering['orderby'];
+                $args['order'] = $ordering['order'] ?? 'DESC';
+                if (! empty($ordering['meta_key'])) {
+                    $args['meta_key'] = $ordering['meta_key'];
+                }
+
+                return $args;
+            }
+        }
+
+        return match ($sort) {
+            'price_asc' => array_merge($args, ['meta_key' => '_price', 'orderby' => 'meta_value_num', 'order' => 'ASC']),
+            'price_desc' => array_merge($args, ['meta_key' => '_price', 'orderby' => 'meta_value_num', 'order' => 'DESC']),
+            'popularity' => array_merge($args, ['meta_key' => 'total_sales', 'orderby' => 'meta_value_num', 'order' => 'DESC']),
+            'rating' => array_merge($args, ['meta_key' => '_wc_average_rating', 'orderby' => 'meta_value_num', 'order' => 'DESC']),
+        };
+    }
+
+    /**
+     * Exclude hidden/excluded-from-search products and (when configured in
+     * WooCommerce settings) out-of-stock products, without dropping non-product
+     * post types in mixed queries.
+     *
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    protected static function applyCatalogVisibility(array $args, Request $request): array
+    {
+        $postTypes = (array) ($args['post_type'] ?? []);
+        if (! in_array('product', $postTypes, true) || ! taxonomy_exists('product_visibility')) {
+            return $args;
+        }
+
+        $excludedNames = [$request->query !== '' ? 'exclude-from-search' : 'exclude-from-catalog'];
+
+        if (
+            get_option('woocommerce_hide_out_of_stock_items') === 'yes'
+            && $request->filter('in_stock') !== false
+        ) {
+            $excludedNames[] = 'outofstock';
+        }
+
+        $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
+        $termIds = function_exists('wc_get_product_visibility_term_ids') ? wc_get_product_visibility_term_ids() : [];
+        $resolvedIds = [];
+        foreach ($excludedNames as $name) {
+            if (isset($termIds[$name])) {
+                $resolvedIds[] = (int) $termIds[$name];
+            }
+        }
+
+        $taxQuery[] = count($resolvedIds) === count($excludedNames)
+            ? [
+                'taxonomy' => 'product_visibility',
+                'field' => 'term_taxonomy_id',
+                'terms' => $resolvedIds,
+                'operator' => 'NOT IN',
+            ]
+            : [
+                'taxonomy' => 'product_visibility',
+                'field' => 'name',
+                'terms' => $excludedNames,
+                'operator' => 'NOT IN',
+            ];
+        $args['tax_query'] = $taxQuery;
+
+        return $args;
+    }
+
+    protected static function hasSearchableProducts(Provider $provider): bool
+    {
+        if (! $provider instanceof WordPressProvider) {
+            return false;
+        }
+
+        return in_array('product', $provider->searchablePostTypes(), true)
+            && (self::isActive() || taxonomy_exists('product_cat') || taxonomy_exists('product_visibility'));
+    }
+
+    /**
+     * Narrow post_type to `product` when a product-specific filter or sort is used.
+     *
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    protected static function restrictToProducts(array $args): array
+    {
+        $types = (array) ($args['post_type'] ?? []);
+        if ($types === [] || in_array('product', $types, true)) {
+            $args['post_type'] = ['product'];
+        }
+
+        return $args;
+    }
+
+    /**
+     * Intersect an existing `post__in` constraint with $ids (returning [0] when empty).
+     *
+     * @param  array<string, mixed>  $args
+     * @param  int[]  $ids
+     * @return array<string, mixed>
+     */
+    protected static function intersectPostIn(array $args, array $ids): array
+    {
+        if (isset($args['post__in']) && is_array($args['post__in']) && $args['post__in'] !== []) {
+            $ids = array_values(array_intersect(array_map('intval', $args['post__in']), $ids));
+        }
+
+        $args['post__in'] = $ids !== [] ? $ids : [0];
+
+        return $args;
     }
 }

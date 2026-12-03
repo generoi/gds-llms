@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-03T13:02:06+00:00\n"
+"POT-Creation-Date: 2026-12-03T13:36:00+00:00\n"
 "Project-Id-Version: LLMs 0.4.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gds-llms\n"
 "X-Domain: gds-llms\n"
@@ -52,22 +52,28 @@ msgstr[1] ""
 msgid "%1$s, page %2$d of %3$d."
 msgstr ""
 
-#: src/Integrations/WooCommerce.php:114
+#. translators: 1: search URL, ending in `?q=`, 2: list of language codes
+#: src/Integrations/Polylang.php:109
+#, php-format
+msgid "Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language."
+msgstr ""
+
+#: src/Integrations/WooCommerce.php:124
 #, php-format
 msgid "Products can be bought online. Prices are in %s and include VAT."
 msgstr ""
 
-#: src/Integrations/WooCommerce.php:116
+#: src/Integrations/WooCommerce.php:126
 #, php-format
 msgid "Products can be bought online. Prices are in %s and exclude VAT."
 msgstr ""
 
-#: src/Integrations/WooCommerce.php:118
+#: src/Integrations/WooCommerce.php:128
 msgid "A product's markdown has the links that put it in the cart in the `add_to_cart` field of its frontmatter; add `&quantity=2` to a link to buy more than one, up to its `max_quantity` where it has one."
 msgstr ""
 
 #. translators: %s: the store's Universal Commerce Protocol profile URL
-#: src/Integrations/WooCommerce.php:137
+#: src/Integrations/WooCommerce.php:147
 #, php-format
 msgid "AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
 msgstr ""
@@ -152,12 +158,8 @@ msgstr ""
 msgid "Embedded content"
 msgstr ""
 
-#: src/Search/Endpoint.php:608
-#, php-format
-msgid "Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language."
-msgstr ""
-
-#: src/Search/Endpoint.php:610
+#. translators: %s: search URL, ending in `?q=`
+#: src/Search/Endpoint.php:649
 #, php-format
 msgid "Search every page at `%s` followed by your query."
 msgstr ""

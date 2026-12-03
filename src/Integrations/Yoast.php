@@ -7,6 +7,16 @@ use WP_Term;
 
 class Yoast
 {
+    public static function register(): void
+    {
+        add_filter('gds/llms/search_result_description', [self::class, 'searchDescription'], 10, 2);
+    }
+
+    public static function searchDescription(string $description, WP_Post $post): string
+    {
+        return $description !== '' ? $description : self::postDescription($post);
+    }
+
     public static function isActive(): bool
     {
         return function_exists('YoastSEO');

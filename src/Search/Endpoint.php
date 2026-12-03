@@ -6,10 +6,6 @@ use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\CacheTags;
-use GeneroWP\Llms\Integrations\Polylang;
-use GeneroWP\Llms\Integrations\RankMath;
-use GeneroWP\Llms\Integrations\Relevanssi;
-use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Converter;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\Listings;
@@ -23,9 +19,9 @@ use WP_Query;
  * Cloudflare's Search for Agents at `/.well-known/search`.
  *
  * Transport, discovery metadata, caching headers, parameter validation and
- * Markdown formatting live here; actual retrieval is delegated to a
- * Search\Provider (Relevanssi when active, else WordPressProvider, or a
- * site-registered FacetWP / custom provider via `gds/llms/search_provider`).
+ * Markdown formatting live here. Retrieval is delegated to a Search\Provider,
+ * and plugin integrations (Polylang, Relevanssi, WooCommerce, Yoast, Rank Math)
+ * hook into the exposed filters rather than coupling into Search itself.
  *
  * Answered last on template_redirect, as the markdown is, so a login wall
  * that redirects there stops it too.
@@ -68,12 +64,12 @@ class Endpoint
     }
 
     /**
-     * The active search provider: Relevanssi where active, else WordPressProvider,
-     * filterable so a site can plug in FacetWPProvider or an external engine.
+     * The active search provider. Integrations (e.g. Relevanssi at priority 5)
+     * and site code (priority 10) hook `gds/llms/search_provider` to swap it.
      */
     public static function provider(): Provider
     {
-        $default = Relevanssi::isActive() ? new RelevanssiProvider : new WordPressProvider;
+        $default = new WordPressProvider;
 
         /**
          * The search provider handling /.well-known/search requests.
@@ -81,6 +77,25 @@ class Endpoint
          * @param  Provider  $provider
          */
         return apply_filters('gds/llms/search_provider', $default);
+    }
+
+    /**
+     * Whether the active search setup supports natural-language questions.
+     *
+     * Filterable independently of Provider so a site adding semantic search or
+     * query rewriting on top of any provider can advertise it without subclassing.
+     */
+    public static function supportsNaturalLanguage(?Provider $provider = null): bool
+    {
+        $provider ??= self::provider();
+
+        /**
+         * Whether /.well-known/search accepts natural-language questions.
+         *
+         * @param  bool  $supported
+         * @param  Provider  $provider
+         */
+        return (bool) apply_filters('gds/llms/search_supports_natural_language', $provider->supportsNaturalLanguage(), $provider);
     }
 
     /**
@@ -94,14 +109,14 @@ class Endpoint
 
     /**
      * What the meta tags and the frontmatter tell an agent, derived from the
-     * active provider's real capabilities and registered filters.
+     * active provider's capabilities, registered filters and integration hooks.
      *
      * @return array{instructions: string, endpoint: string, method: string, documentation: string}
      */
     public static function advertisement(?Provider $provider = null): array
     {
         $provider ??= self::provider();
-        $mode = $provider->supportsNaturalLanguage()
+        $mode = self::supportsNaturalLanguage($provider)
             ? 'keywords, filters or natural-language queries'
             : 'keywords or filters';
 
@@ -110,21 +125,25 @@ class Endpoint
             $mode,
         );
 
-        if (count($languages = Polylang::slugs()) > 1) {
-            $instructions .= sprintf(' It searches every language; add &lang=%s to search one (%s).', $languages[0], implode(', ', $languages));
-        }
-
-        $filterNames = array_map(static fn (Filter $filter) => $filter->name, $provider->filters());
+        $filterNames = array_map(static fn (FilterContract $filter) => $filter->name(), $provider->filters());
         if ($filterNames !== []) {
             $instructions .= sprintf(' Filters: %s.', implode(', ', $filterNames));
         }
 
-        return [
+        $advertisement = [
             'instructions' => $instructions,
             'endpoint' => self::endpoint(),
             'method' => 'GET',
             'documentation' => self::DOCUMENTATION,
         ];
+
+        /**
+         * The `agent:*` meta / frontmatter advertisement for /.well-known/search.
+         *
+         * @param  array{instructions: string, endpoint: string, method: string, documentation: string}  $advertisement
+         * @param  Provider  $provider
+         */
+        return apply_filters('gds/llms/search_advertisement', $advertisement, $provider);
     }
 
     public function printMetaTags(): void
@@ -195,7 +214,8 @@ class Endpoint
 
     public function send(): never
     {
-        $result = $this->handle($this->rawParams());
+        $provider = self::provider();
+        $result = $this->handle($this->rawParams(), $provider);
 
         status_header($result['status']);
         foreach ($result['headers'] as $name => $value) {
@@ -205,13 +225,25 @@ class Endpoint
 
         // Tags only: a row per query in sage-cachetags' store would grow it
         // without limit, so a cache that purges by URL lets these expire.
-        if ($result['status'] === 200 && $result['response'] instanceof Response) {
+        if ($result['status'] === 200 && $result['response'] instanceof Response && $result['request'] instanceof Request) {
             $searchResponse = $result['response'];
-            CacheTags::sendTags(fn () => [
-                CoreTags::posts($searchResponse->postIds()),
-                CacheTags::anyArchive(WordPressProvider::postTypes()),
-                ...$searchResponse->cacheTags,
-            ]);
+            $searchRequest = $result['request'];
+            CacheTags::sendTags(static function () use ($searchResponse, $searchRequest, $provider): array {
+                $tags = [
+                    CoreTags::posts($searchResponse->postIds()),
+                    ...$searchResponse->cacheTags,
+                ];
+
+                /**
+                 * Surrogate-key cache tags for a 200 /.well-known/search response.
+                 *
+                 * @param  array<mixed>  $tags
+                 * @param  Response  $searchResponse
+                 * @param  Request  $searchRequest
+                 * @param  Provider  $provider
+                 */
+                return apply_filters('gds/llms/search_cache_tags', $tags, $searchResponse, $searchRequest, $provider);
+            });
         }
 
         echo $result['body'];
@@ -259,21 +291,6 @@ class Endpoint
     }
 
     /**
-     * The `lang` parameter: '' for every language, null for one the site
-     * does not have. Ignored on a site without Polylang.
-     */
-    public static function requestedLanguage(mixed $raw = null): ?string
-    {
-        $language = func_num_args() === 0 ? ($_GET['lang'] ?? '') : $raw;
-
-        if (! Polylang::isActive() || $language === '' || $language === null) {
-            return '';
-        }
-
-        return is_string($language) && in_array($language, Polylang::slugs(), true) ? $language : null;
-    }
-
-    /**
      * Parse and validate raw parameters against the provider's schema.
      *
      * @param  array<string, mixed>  $params
@@ -284,15 +301,6 @@ class Endpoint
     {
         $rawQuery = $params['q'] ?? '';
         $query = is_string($rawQuery) ? self::clean($rawQuery) : '';
-
-        $language = self::requestedLanguage($params['lang'] ?? '');
-        if ($language === null) {
-            throw new InvalidArgumentException(sprintf(
-                'Unknown language `%s`. Allowed: %s.',
-                is_scalar($params['lang'] ?? null) ? (string) $params['lang'] : '',
-                implode(', ', Polylang::slugs()),
-            ));
-        }
 
         $page = 1;
         if (isset($params['page']) && $params['page'] !== '') {
@@ -319,11 +327,12 @@ class Endpoint
         $filterDefinitions = [];
         $parsedFilters = [];
         foreach ($provider->filters() as $filter) {
-            $filterDefinitions[$filter->name] = $filter;
-            if (array_key_exists($filter->name, $params)) {
-                $parsed = $filter->parse($params[$filter->name]);
+            $name = $filter->name();
+            $filterDefinitions[$name] = $filter;
+            if (array_key_exists($name, $params)) {
+                $parsed = $filter->parse($params[$name]);
                 if ($parsed !== null) {
-                    $parsedFilters[$filter->name] = $parsed;
+                    $parsedFilters[$name] = $parsed;
                 }
             }
         }
@@ -337,7 +346,6 @@ class Endpoint
 
         return new Request(
             query: $query,
-            language: $language,
             page: $page,
             perPage: $perPage,
             sort: $sort,
@@ -350,7 +358,7 @@ class Endpoint
      * Execute a full request/response cycle from raw query/body parameters.
      *
      * @param  array<string, mixed>  $params
-     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], response: ?Response}
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], response: ?Response, request: ?Request}
      */
     public function handle(array $params = [], ?Provider $provider = null): array
     {
@@ -366,6 +374,7 @@ class Endpoint
                 'body' => $this->usage($provider, $error->getMessage()),
                 'posts' => [],
                 'response' => null,
+                'request' => null,
             ];
         }
 
@@ -376,10 +385,33 @@ class Endpoint
                 'body' => $this->usage($provider),
                 'posts' => [],
                 'response' => null,
+                'request' => null,
             ];
         }
 
         $searchResponse = $provider->search($request);
+
+        /**
+         * Refinement facets rendered under `## Refine search`. Allows any
+         * provider or site integration to contribute facets, not only FacetWP.
+         *
+         * @param  Facet[]  $facets
+         * @param  Response  $searchResponse
+         * @param  Request  $request
+         * @param  Provider  $provider
+         */
+        $facets = array_values(apply_filters('gds/llms/search_facets', $searchResponse->facets, $searchResponse, $request, $provider));
+
+        if ($facets !== $searchResponse->facets) {
+            $searchResponse = new Response(
+                results: $searchResponse->results,
+                total: $searchResponse->total,
+                page: $searchResponse->page,
+                pages: $searchResponse->pages,
+                facets: $facets,
+                cacheTags: $searchResponse->cacheTags,
+            );
+        }
 
         return [
             'status' => 200,
@@ -387,6 +419,7 @@ class Endpoint
             'body' => $this->render($request, $searchResponse, $provider),
             'posts' => $searchResponse->posts(),
             'response' => $searchResponse,
+            'request' => $request,
         ];
     }
 
@@ -394,7 +427,7 @@ class Endpoint
      * Convenience wrapper for programmatic and test calls.
      *
      * @param  array<string, mixed>  $filters
-     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], response: ?Response}
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], response: ?Response, request: ?Request}
      */
     public function response(
         string $query = '',
@@ -479,13 +512,9 @@ class Endpoint
             $item .= ' ('.esc_html($result->date).')';
         }
 
-        $commerce = array_filter([
-            $result->price,
-            $result->availability,
-            $result->sku !== '' ? 'SKU: '.$result->sku : '',
-        ]);
-        if ($commerce !== []) {
-            $item .= ' — '.esc_html(implode(' · ', $commerce));
+        $badges = array_values(array_filter($result->meta, static fn (string $v) => $v !== ''));
+        if ($badges !== []) {
+            $item .= ' — '.esc_html(implode(' · ', $badges));
         }
 
         if ($result->snippet !== '') {
@@ -502,10 +531,6 @@ class Endpoint
     protected function activeFiltersLine(Request $request): string
     {
         $pairs = [];
-
-        if ($request->language !== '') {
-            $pairs[] = '`lang='.self::escape($request->language).'`';
-        }
 
         foreach ($request->filters as $name => $value) {
             $definition = $request->filterDefinitions[$name] ?? null;
@@ -563,12 +588,9 @@ class Endpoint
             $lines[] = '- **Pagination:** '.implode(' · ', $nav);
         }
 
-        $filterNames = array_map(static fn (Filter $f) => '`'.$f->name.'`', $provider->filters());
+        $filterNames = array_map(static fn (FilterContract $f) => '`'.$f->name().'`', $provider->filters());
         if (count($provider->sorts()) > 1) {
             $filterNames[] = '`sort`';
-        }
-        if (count(Polylang::slugs()) > 1) {
-            $filterNames[] = '`lang`';
         }
 
         if ($lines !== [] && $filterNames !== []) {
@@ -579,14 +601,36 @@ class Endpoint
     }
 
     /**
-     * Only what an editor wrote: the excerpt, else the post's own Yoast or
-     * Rank Math meta description, else none. A description generated from
-     * the content would render it, once per result of every query the cache
-     * has not seen.
+     * Whether a post may appear in search results (excludes noindexed posts by
+     * default, filterable via `gds/llms/search_post_visible`).
+     */
+    public static function isPostVisible(WP_Post $post): bool
+    {
+        /**
+         * Whether $post may be included in /.well-known/search results.
+         *
+         * @param  bool  $visible
+         * @param  WP_Post  $post
+         */
+        return (bool) apply_filters('gds/llms/search_post_visible', ! Markdown::isNoindex($post), $post);
+    }
+
+    /**
+     * Only what an editor wrote: the excerpt, else whatever SEO integrations
+     * (Yoast, Rank Math) supply through `gds/llms/search_result_description`,
+     * else none. `the_content` is never rendered.
      */
     public static function description(WP_Post $post): string
     {
-        $description = has_excerpt($post) ? $post->post_excerpt : (Yoast::postDescription($post) ?: RankMath::postDescription($post));
+        $description = has_excerpt($post) ? $post->post_excerpt : '';
+
+        /**
+         * Fallback description for a search result when the post has no excerpt.
+         *
+         * @param  string  $description
+         * @param  WP_Post  $post
+         */
+        $description = (string) apply_filters('gds/llms/search_result_description', $description, $post);
 
         return Format::truncate(Format::text($description));
     }
@@ -601,13 +645,16 @@ class Endpoint
         }
 
         $url = home_url('/'.self::PATH).'?q=';
-        $languages = Polylang::slugs();
+        /* translators: %s: search URL, ending in `?q=` */
+        $sentence = sprintf(__('Search every page at `%s` followed by your query.', 'gds-llms'), $url);
 
-        return count($languages) > 1
-            /* translators: 1: search URL, ending in `?q=`, 2: list of language codes */
-            ? sprintf(__('Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language.', 'gds-llms'), $url, wp_sprintf('%l', $languages))
-            /* translators: %s: search URL, ending in `?q=` */
-            : sprintf(__('Search every page at `%s` followed by your query.', 'gds-llms'), $url);
+        /**
+         * The llms.txt intro sentence advertising /.well-known/search.
+         *
+         * @param  string  $sentence
+         * @param  string  $url  Search URL ending in `?q=`
+         */
+        return (string) apply_filters('gds/llms/search_sentence', $sentence, $url);
     }
 
     protected function usage(Provider $provider, string $error = ''): string
@@ -623,10 +670,6 @@ class Endpoint
         $lines[] = 'HTTP `QUERY` requests are also supported with a plain-text query or JSON body (`{"q": "..."}`).';
 
         $params = ['- `q`: Search query (optional when at least one filter is provided).'];
-
-        if ($languages = Polylang::slugs()) {
-            $params[] = sprintf('- `lang`: Language code (%s).', implode(', ', array_map(static fn (string $l) => '`'.$l.'`', $languages)));
-        }
 
         foreach ($provider->filters() as $filter) {
             $params[] = $filter->describe();

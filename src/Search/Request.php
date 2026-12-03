@@ -9,11 +9,10 @@ class Request
 {
     /**
      * @param  array<string, mixed>  $filters  Validated filter values keyed by parameter name.
-     * @param  array<string, Filter>  $filterDefinitions  Filter schemas indexed by parameter name.
+     * @param  array<string, FilterContract>  $filterDefinitions  Filter schemas indexed by parameter name.
      */
     public function __construct(
         public readonly string $query = '',
-        public readonly string $language = '',
         public readonly int $page = 1,
         public readonly int $perPage = Endpoint::PER_PAGE,
         public readonly string $sort = '',
@@ -46,10 +45,6 @@ class Request
 
         if ($this->query !== '') {
             $params['q'] = $this->query;
-        }
-
-        if ($this->language !== '') {
-            $params['lang'] = $this->language;
         }
 
         if ($this->sort !== '') {

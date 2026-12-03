@@ -2,12 +2,113 @@
 
 namespace GeneroWP\Llms\Integrations;
 
+use GeneroWP\Llms\Search\Filter;
+use GeneroWP\Llms\Search\FilterContract;
+use GeneroWP\Llms\Search\Provider;
+use GeneroWP\Llms\Search\Request;
+use GeneroWP\Llms\Search\Result;
+use WP_Post;
+
 /**
  * The site's languages, from Polylang where it runs. Without it the site has
  * one language, identified by '' throughout.
  */
 class Polylang
 {
+    public static function register(): void
+    {
+        add_filter('gds/llms/search_filters', [self::class, 'searchFilters'], 10, 2);
+        add_filter('gds/llms/search_query_args', [self::class, 'searchQueryArgs'], 10, 2);
+        add_filter('gds/llms/search_result', [self::class, 'searchResult'], 10, 2);
+        add_filter('gds/llms/search_advertisement', [self::class, 'searchAdvertisement']);
+        add_filter('gds/llms/search_sentence', [self::class, 'searchSentence'], 10, 2);
+    }
+
+    /**
+     * Expose `lang` as a standard Search filter when Polylang is active.
+     *
+     * @param  FilterContract[]  $filters
+     * @return FilterContract[]
+     */
+    public static function searchFilters(array $filters, Provider $provider): array
+    {
+        $slugs = self::slugs();
+        if ($slugs === []) {
+            return $filters;
+        }
+
+        $filters[] = Filter::enum(
+            name: 'lang',
+            label: 'Language',
+            values: $slugs,
+            multiple: false,
+            description: 'Filter by language code',
+            apply: static function (array $args, mixed $value): array {
+                $args['lang'] = (string) $value;
+
+                return $args;
+            },
+        );
+
+        return $filters;
+    }
+
+    /**
+     * Default Polylang search queries to every language (`'lang' => ''`) unless
+     * a specific `lang` filter was passed.
+     *
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    public static function searchQueryArgs(array $args, Request $request): array
+    {
+        if (self::isActive() && ! array_key_exists('lang', $args)) {
+            $lang = $request->filter('lang', '');
+            $args['lang'] = is_string($lang) ? $lang : '';
+        }
+
+        return $args;
+    }
+
+    public static function searchResult(Result $result, WP_Post $post): Result
+    {
+        if (! self::isActive() || ! function_exists('pll_get_post_language')) {
+            return $result;
+        }
+
+        $language = (string) pll_get_post_language($post->ID, 'slug');
+
+        return $language !== '' ? $result->with(language: $language) : $result;
+    }
+
+    /**
+     * @param  array{instructions: string, endpoint: string, method: string, documentation: string}  $advertisement
+     * @return array{instructions: string, endpoint: string, method: string, documentation: string}
+     */
+    public static function searchAdvertisement(array $advertisement): array
+    {
+        if (count($languages = self::slugs()) > 1) {
+            $advertisement['instructions'] .= sprintf(
+                ' It searches every language; add &lang=%s to search one (%s).',
+                $languages[0],
+                implode(', ', $languages),
+            );
+        }
+
+        return $advertisement;
+    }
+
+    public static function searchSentence(string $sentence, string $url): string
+    {
+        $languages = self::slugs();
+        if (count($languages) <= 1) {
+            return $sentence;
+        }
+
+        /* translators: 1: search URL, ending in `?q=`, 2: list of language codes */
+        return sprintf(__('Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language.', 'gds-llms'), $url, wp_sprintf('%l', $languages));
+    }
+
     public static function isActive(): bool
     {
         return function_exists('pll_languages_list');

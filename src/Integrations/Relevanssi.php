@@ -3,6 +3,9 @@
 namespace GeneroWP\Llms\Integrations;
 
 use GeneroWP\Llms\Format;
+use GeneroWP\Llms\Search\Provider;
+use GeneroWP\Llms\Search\RelevanssiProvider;
+use GeneroWP\Llms\Search\WordPressProvider;
 use WP_Post;
 use WP_Query;
 
@@ -16,6 +19,19 @@ use WP_Query;
  */
 class Relevanssi
 {
+    public static function register(): void
+    {
+        // Priority 5 so a site hooking at default priority 10 still overrides it.
+        add_filter('gds/llms/search_provider', [self::class, 'searchProvider'], 5);
+    }
+
+    public static function searchProvider(Provider $provider): Provider
+    {
+        return self::isActive() && $provider::class === WordPressProvider::class
+            ? new RelevanssiProvider
+            : $provider;
+    }
+
     public static function isActive(): bool
     {
         return function_exists('relevanssi_do_query');

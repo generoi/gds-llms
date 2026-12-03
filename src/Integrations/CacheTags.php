@@ -172,6 +172,10 @@ class CacheTags
      */
     public static function anyArchive(array $postTypes): array
     {
+        if (! class_exists(CoreTags::class)) {
+            return [];
+        }
+
         return method_exists(CoreTags::class, 'anyArchive') ? CoreTags::anyArchive($postTypes) : CoreTags::archive($postTypes);
     }
 
