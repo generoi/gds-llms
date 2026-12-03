@@ -63,6 +63,19 @@ class WooCommerce
         return $product->get_price() === '' ? '' : (string) wc_format_decimal(wc_get_price_to_display($product), wc_get_price_decimals());
     }
 
+    public static function isActive(): bool
+    {
+        return function_exists('WC') || class_exists('WooCommerce', false);
+    }
+
+    /**
+     * Stock status in Open Graph's words.
+     */
+    public static function availabilityText(\WC_Product $product): string
+    {
+        return self::availability($product);
+    }
+
     /**
      * Stock status in Open Graph's words.
      */

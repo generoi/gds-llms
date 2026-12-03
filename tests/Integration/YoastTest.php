@@ -4,7 +4,7 @@ namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\Endpoint;
-use GeneroWP\Llms\Search;
+use GeneroWP\Llms\Search\Endpoint as Search;
 use WP_UnitTestCase;
 
 /**

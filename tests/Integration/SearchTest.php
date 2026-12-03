@@ -6,7 +6,14 @@ use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\ContentSource;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
-use GeneroWP\Llms\Search;
+use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Search\Facet;
+use GeneroWP\Llms\Search\Filter;
+use GeneroWP\Llms\Search\Provider;
+use GeneroWP\Llms\Search\Request;
+use GeneroWP\Llms\Search\Response;
+use GeneroWP\Llms\Search\Result;
+use GeneroWP\Llms\Search\WordPressProvider;
 use WP;
 use WP_UnitTestCase;
 
@@ -26,8 +33,26 @@ class SearchTest extends WP_UnitTestCase
     public function tear_down(): void
     {
         $_GET = $this->get;
+        delete_option('woocommerce_hide_out_of_stock_items');
 
         parent::tear_down();
+    }
+
+    /**
+     * Register a minimal WooCommerce-shaped product post type + taxonomies for
+     * testing catalog visibility, stock and price filters without Woo loaded.
+     */
+    protected function registerProductSchema(): void
+    {
+        if (! post_type_exists('product')) {
+            register_post_type('product', ['public' => true, 'exclude_from_search' => false, 'label' => 'Products']);
+        }
+        if (! taxonomy_exists('product_cat')) {
+            register_taxonomy('product_cat', 'product', ['public' => true, 'label' => 'Product categories']);
+        }
+        if (! taxonomy_exists('product_visibility')) {
+            register_taxonomy('product_visibility', 'product', ['public' => false]);
+        }
     }
 
     /**
@@ -122,31 +147,268 @@ class SearchTest extends WP_UnitTestCase
         $response = (new Search)->response('pumps');
 
         $this->assertSame([$page], wp_list_pluck($response['posts'], 'ID'));
-        $this->assertNotContains('internal_note', Search::postTypes());
-        $this->assertNotContains('attachment', Search::postTypes());
+        $this->assertNotContains('internal_note', WordPressProvider::postTypes());
+        $this->assertNotContains('attachment', WordPressProvider::postTypes());
     }
 
-    public function test_the_result_count_is_capped_and_filterable(): void
+    public function test_the_result_count_is_capped_paginated_and_filterable(): void
     {
         self::factory()->post->create_many(12, ['post_title' => 'Pumps']);
 
-        $this->assertCount(Search::PER_PAGE, (new Search)->response('pumps')['posts']);
+        $page1 = (new Search)->response('pumps');
+        $this->assertCount(Search::PER_PAGE, $page1['posts']);
+        $this->assertStringContainsString('12 results, page 1 of 2.', $page1['body']);
+        $this->assertStringContainsString('Next page (2 of 2)', $page1['body']);
+        $this->assertStringContainsString('page=2', $page1['body']);
+
+        $page2 = (new Search)->response('pumps', '', [], 2);
+        $this->assertCount(2, $page2['posts']);
+        $this->assertStringContainsString('12 results, page 2 of 2.', $page2['body']);
+        $this->assertStringContainsString('Previous page (1 of 2)', $page2['body']);
 
         add_filter('gds/llms/search_per_page', fn () => 3);
         $this->assertCount(3, (new Search)->response('pumps')['posts']);
     }
 
     /**
-     * A 400 with a usage note, rather than every post on the site.
+     * A 400 with a usage note naming available parameters when neither q nor filters are given.
      */
-    public function test_an_empty_query_is_a_bad_request_with_usage(): void
+    public function test_an_empty_query_without_filters_is_a_bad_request_with_usage(): void
     {
         $response = (new Search)->response('');
 
         $this->assertSame(400, $response['status']);
         $this->assertSame('text/markdown; charset=utf-8', $response['headers']['Content-Type']);
         $this->assertStringContainsString(home_url('/.well-known/search').'?q={query}', $response['body']);
+        $this->assertStringContainsString('## Parameters', $response['body']);
+        $this->assertStringContainsString('- `type`:', $response['body']);
         $this->assertSame([], $response['posts']);
+    }
+
+    /**
+     * Filter-only queries (without `q`) browse matching content directly.
+     */
+    public function test_filter_only_query_returns_matching_results_without_q(): void
+    {
+        self::factory()->post->create(['post_type' => 'post', 'post_title' => 'News post']);
+        $page = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'About us']);
+
+        $response = (new Search)->handle(['type' => 'page']);
+
+        $this->assertSame(200, $response['status']);
+        $this->assertStringStartsWith("# Search results\n\n", $response['body']);
+        $this->assertStringContainsString('Filters: `type=page`.', $response['body']);
+        $this->assertSame([$page], wp_list_pluck($response['posts'], 'ID'));
+    }
+
+    public function test_built_in_type_category_date_and_sort_filters(): void
+    {
+        $cat = self::factory()->category->create(['slug' => 'guides']);
+        $older = self::factory()->post->create([
+            'post_title' => 'Pump guide old',
+            'post_date' => '2025-01-10 10:00:00',
+            'post_category' => [$cat],
+        ]);
+        $newer = self::factory()->post->create([
+            'post_title' => 'Pump guide new',
+            'post_date' => '2026-06-15 10:00:00',
+            'post_category' => [$cat],
+        ]);
+        self::factory()->post->create(['post_title' => 'Pump page', 'post_type' => 'page', 'post_date' => '2026-06-20 10:00:00']);
+
+        $byCategory = (new Search)->handle(['q' => 'pump', 'category' => 'guides', 'sort' => 'date']);
+        $this->assertSame([$newer, $older], wp_list_pluck($byCategory['posts'], 'ID'));
+
+        $byDate = (new Search)->handle(['q' => 'pump', 'after' => '2026-01-01', 'before' => '2026-06-16']);
+        $this->assertSame([$newer], wp_list_pluck($byDate['posts'], 'ID'));
+
+        $byType = (new Search)->handle(['q' => 'pump', 'type' => 'page']);
+        $this->assertCount(1, $byType['posts']);
+        $this->assertSame('page', $byType['posts'][0]->post_type);
+    }
+
+    public function test_invalid_filter_sort_or_page_returns_400_with_error_message(): void
+    {
+        $badType = (new Search)->handle(['q' => 'pumps', 'type' => 'nonexistent']);
+        $this->assertSame(400, $badType['status']);
+        $this->assertStringContainsString('Invalid value `nonexistent` for `type`', $badType['body']);
+
+        $badSort = (new Search)->handle(['q' => 'pumps', 'sort' => 'random']);
+        $this->assertSame(400, $badSort['status']);
+        $this->assertStringContainsString('Invalid `sort` value', $badSort['body']);
+
+        $badPage = (new Search)->handle(['q' => 'pumps', 'page' => '0']);
+        $this->assertSame(400, $badPage['status']);
+        $this->assertStringContainsString('`page` must be a positive integer', $badPage['body']);
+
+        $badDate = (new Search)->handle(['after' => '2026-99-99']);
+        $this->assertSame(400, $badDate['status']);
+        $this->assertStringContainsString('YYYY-MM-DD', $badDate['body']);
+    }
+
+    public function test_woocommerce_visibility_and_hide_out_of_stock_are_respected(): void
+    {
+        $this->registerProductSchema();
+        $visible = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Silverstone Lift']);
+        $hiddenFromSearch = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Silverstone Hidden']);
+        $outOfStock = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Silverstone HM250']);
+        $article = self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Silverstone News']);
+
+        wp_set_object_terms($hiddenFromSearch, ['exclude-from-search'], 'product_visibility');
+        wp_set_object_terms($outOfStock, ['outofstock'], 'product_visibility');
+
+        // Without hide-out-of-stock option, only exclude-from-search is hidden.
+        $default = (new Search)->handle(['q' => 'Silverstone']);
+        $ids = wp_list_pluck($default['posts'], 'ID');
+        $this->assertContains($visible, $ids);
+        $this->assertContains($outOfStock, $ids);
+        $this->assertContains($article, $ids);
+        $this->assertNotContains($hiddenFromSearch, $ids);
+
+        // With WooCommerce hide-out-of-stock enabled, outofstock products drop while regular posts stay.
+        update_option('woocommerce_hide_out_of_stock_items', 'yes');
+        $inStockOnly = (new Search)->handle(['q' => 'Silverstone']);
+        $ids = wp_list_pluck($inStockOnly['posts'], 'ID');
+        $this->assertContains($visible, $ids);
+        $this->assertContains($article, $ids);
+        $this->assertNotContains($outOfStock, $ids);
+        $this->assertNotContains($hiddenFromSearch, $ids);
+    }
+
+    public function test_woocommerce_product_cat_price_stock_and_price_sort_filters(): void
+    {
+        $this->registerProductSchema();
+        $cat = wp_insert_term('Car Lifts', 'product_cat', ['slug' => 'car-lifts']);
+        $catId = is_array($cat) ? (int) $cat['term_id'] : 0;
+
+        $cheap = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Lift 2T']);
+        update_post_meta($cheap, '_price', '1500');
+        update_post_meta($cheap, '_stock_status', 'instock');
+        wp_set_object_terms($cheap, [$catId], 'product_cat');
+
+        $expensive = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Lift 7T']);
+        update_post_meta($expensive, '_price', '5500');
+        update_post_meta($expensive, '_stock_status', 'instock');
+        wp_set_object_terms($expensive, [$catId], 'product_cat');
+
+        $oos = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Lift 3T']);
+        update_post_meta($oos, '_price', '2500');
+        update_post_meta($oos, '_stock_status', 'outofstock');
+        wp_set_object_terms($oos, [$catId], 'product_cat');
+
+        self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Lift article']);
+
+        // Filter-only by product_cat + price range + in_stock + price_asc.
+        $response = (new Search)->handle([
+            'product_cat' => 'car-lifts',
+            'min_price' => '1000',
+            'max_price' => '6000',
+            'in_stock' => 'true',
+            'sort' => 'price_asc',
+        ]);
+        $this->assertSame(200, $response['status']);
+        $this->assertSame([$cheap, $expensive], wp_list_pluck($response['posts'], 'ID'));
+
+        $desc = (new Search)->handle([
+            'product_cat' => 'car-lifts',
+            'in_stock' => 'true',
+            'sort' => 'price_desc',
+        ]);
+        $this->assertSame([$expensive, $cheap], wp_list_pluck($desc['posts'], 'ID'));
+
+        $capped = (new Search)->handle(['q' => 'Lift', 'max_price' => '2000']);
+        $this->assertSame([$cheap], wp_list_pluck($capped['posts'], 'ID'));
+    }
+
+    public function test_custom_search_provider_and_natural_language_advertisement(): void
+    {
+        $provider = new class implements Provider
+        {
+            public function search(Request $request): Response
+            {
+                return new Response(
+                    results: [
+                        new Result(
+                            title: 'External Manual',
+                            url: 'https://example.com/manual/',
+                            markdownUrl: 'https://example.com/manual/md/',
+                            snippet: 'Matched chunk from vector index.',
+                            price: '99,00 €',
+                            availability: 'in stock',
+                            sku: 'MAN-1',
+                        ),
+                    ],
+                    total: 1,
+                    page: 1,
+                    pages: 1,
+                    facets: [
+                        new Facet('topic', 'Topic', [
+                            ['value' => 'hydraulics', 'label' => 'Hydraulics', 'count' => 4],
+                        ]),
+                    ],
+                );
+            }
+
+            public function filters(): array
+            {
+                return [Filter::enum('topic', 'Topic', ['hydraulics', 'pneumatics'])];
+            }
+
+            public function sorts(): array
+            {
+                return ['relevance'];
+            }
+
+            public function supportsNaturalLanguage(): bool
+            {
+                return true;
+            }
+        };
+
+        // Core WordPress provider honestly omits "natural-language queries".
+        $defaultAd = Search::advertisement();
+        $this->assertStringContainsString('keywords or filters', $defaultAd['instructions']);
+        $this->assertStringNotContainsString('natural-language', $defaultAd['instructions']);
+
+        add_filter('gds/llms/search_provider', fn () => $provider);
+
+        $customAd = Search::advertisement();
+        $this->assertStringContainsString('natural-language queries', $customAd['instructions']);
+        $this->assertStringContainsString('Filters: topic.', $customAd['instructions']);
+
+        $response = (new Search)->handle(['q' => 'how to service a hydraulic lift']);
+        $this->assertSame(200, $response['status']);
+        $this->assertStringContainsString('[External Manual](https://example.com/manual/) ([markdown](https://example.com/manual/md/)) — 99,00 € · in stock · SKU: MAN-1: Matched chunk from vector index.', $response['body']);
+        $this->assertStringContainsString('## Refine search', $response['body']);
+        $this->assertStringContainsString('**Topic:** [Hydraulics (4)]', $response['body']);
+        $this->assertStringContainsString('topic=hydraulics', $response['body']);
+    }
+
+    public function test_sites_can_filter_post_types_custom_filters_and_query_args(): void
+    {
+        $a = self::factory()->post->create(['post_title' => 'Pump A']);
+        $b = self::factory()->post->create(['post_title' => 'Pump B']);
+        update_post_meta($a, 'series', 'pro');
+        update_post_meta($b, 'series', 'lite');
+
+        add_filter('gds/llms/search_post_types', fn () => ['post']);
+        add_filter('gds/llms/search_filters', function (array $filters): array {
+            $filters[] = Filter::meta('series', 'series', 'Series');
+
+            return $filters;
+        });
+
+        $response = (new Search)->handle(['q' => 'Pump', 'series' => 'pro']);
+        $this->assertSame([$a], wp_list_pluck($response['posts'], 'ID'));
+
+        add_filter('gds/llms/search_query_args', function (array $args) use ($a): array {
+            $args['post__not_in'] = [$a];
+
+            return $args;
+        });
+
+        $excluded = (new Search)->handle(['q' => 'Pump']);
+        $this->assertSame([$b], wp_list_pluck($excluded['posts'], 'ID'));
     }
 
     public function test_the_query_is_read_cleaned_and_capped(): void
@@ -169,9 +431,10 @@ class SearchTest extends WP_UnitTestCase
      */
     public function test_the_query_is_escaped_in_the_heading(): void
     {
-        $body = (new Search)->response('[click](https://evil.example) <img> `x` "q"')['body'];
+        $body = (new Search)->response('[click](https://evil.example) <img> a < b > c `x` "q"')['body'];
 
-        $this->assertStringStartsWith('# Search results for: "\[click\](https://evil.example) \<img\> \`x\` \"q\""', $body);
+        $this->assertStringStartsWith('# Search results for: "\[click\](https://evil.example) a \< b \> c \`x\` \"q\""', $body);
+        $this->assertSame('\<img\>', Search::escape('<img>'));
     }
 
     /**
@@ -217,7 +480,7 @@ class SearchTest extends WP_UnitTestCase
         $this->assertStringContainsString("\n  endpoint: \"".home_url('/.well-known/search')."?q={query}\"\n  method: \"GET\"\n  documentation: \"".Search::DOCUMENTATION."\"\n---\n", $markdown);
     }
 
-    public function test_its_own_path_is_answered_last_on_template_redirect(): void
+    public function test_its_own_path_is_answered_last_on_template_redirect_without_running_main_query(): void
     {
         $wp = new WP;
         $wp->request = '.well-known/search';
@@ -227,6 +490,8 @@ class SearchTest extends WP_UnitTestCase
 
         $this->assertSame(PHP_INT_MAX, has_action('template_redirect', [$search, 'send']));
         $this->assertSame([], $wp->query_vars, 'Parsed as a missing page it would 404 with no-cache headers.');
+        $this->assertNotFalse(has_filter('posts_pre_query', [$search, 'shortCircuitMainQuery']));
+        $this->assertNotFalse(has_filter('pre_handle_404', '__return_true'));
     }
 
     /**
@@ -248,11 +513,14 @@ class SearchTest extends WP_UnitTestCase
     }
 
     /**
-     * The endpoint answers last on template_redirect, but the request is
-     * no 404 by then, and canonical redirect is off for it: nothing guesses.
+     * The endpoint answers last on template_redirect, even with a static front
+     * page configured, without becoming a 404 or triggering a redirect guess.
      */
     public function test_a_post_named_like_the_path_does_not_capture_the_endpoint(): void
     {
+        $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
         self::factory()->post->create(['post_name' => 'search-data-autumn-2026']);
         $url = home_url('/.well-known/search?q=seo');
 

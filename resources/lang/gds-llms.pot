@@ -2,17 +2,17 @@
 # This file is distributed under the MIT.
 msgid ""
 msgstr ""
-"Project-Id-Version: LLMs 0.4.2\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gds-llms-ucp.qW3IND\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-03T11:52:29+00:00\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"X-Generator: WP-CLI 2.12.0\n"
+"POT-Creation-Date: 2026-12-03T13:02:06+00:00\n"
+"Project-Id-Version: LLMs 0.4.2\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/gds-llms\n"
 "X-Domain: gds-llms\n"
+"X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
 #: gds-llms.php:4
@@ -47,30 +47,27 @@ msgid_plural "%s results"
 msgstr[0] ""
 msgstr[1] ""
 
-#. translators: 1: number of results, e.g. "64 results", 2: current page, 3: number of pages
 #: src/Format.php:101
 #, php-format
 msgid "%1$s, page %2$d of %3$d."
 msgstr ""
 
-#. translators: %s: currency code, e.g. EUR
-#: src/Integrations/WooCommerce.php:101
+#: src/Integrations/WooCommerce.php:114
 #, php-format
 msgid "Products can be bought online. Prices are in %s and include VAT."
 msgstr ""
 
-#. translators: %s: currency code, e.g. EUR
-#: src/Integrations/WooCommerce.php:103
+#: src/Integrations/WooCommerce.php:116
 #, php-format
 msgid "Products can be bought online. Prices are in %s and exclude VAT."
 msgstr ""
 
-#: src/Integrations/WooCommerce.php:105
+#: src/Integrations/WooCommerce.php:118
 msgid "A product's markdown has the links that put it in the cart in the `add_to_cart` field of its frontmatter; add `&quantity=2` to a link to buy more than one, up to its `max_quantity` where it has one."
 msgstr ""
 
 #. translators: %s: the store's Universal Commerce Protocol profile URL
-#: src/Integrations/WooCommerce.php:124
+#: src/Integrations/WooCommerce.php:137
 #, php-format
 msgid "AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
 msgstr ""
@@ -84,87 +81,83 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %s: language name
-#: src/LlmsTxt/Document.php:272
+#: src/LlmsTxt/Document.php:273
 #, php-format
 msgid "Written in %s."
 msgstr ""
 
 #. translators: %s: list of language links
-#: src/LlmsTxt/Document.php:303
+#: src/LlmsTxt/Document.php:305
 #, php-format
 msgid "Also available in %s."
 msgstr ""
 
 #. translators: %s: URL suffix, e.g. `md/`
-#: src/LlmsTxt/Document.php:316
+#: src/LlmsTxt/Document.php:318
 #, php-format
 msgid "Every page is also available as markdown at its URL followed by `%s`."
 msgstr ""
 
 #. translators: 1: site link, 2: language name
-#: src/LlmsTxt/Document.php:355
+#: src/LlmsTxt/Document.php:357
 #, php-format
 msgid "%1$s in %2$s"
 msgstr ""
 
 #. translators: %s: list of site links
-#: src/LlmsTxt/Document.php:359
+#: src/LlmsTxt/Document.php:361
 #, php-format
 msgid "Related sites: %s."
 msgstr ""
 
-#: src/LlmsTxt/Document.php:374
+#: src/LlmsTxt/Document.php:376
 msgid "Sitemap"
 msgstr ""
 
-#: src/LlmsTxt/Document.php:374
+#: src/LlmsTxt/Document.php:376
 msgid "Every indexable URL, split by content type."
 msgstr ""
 
 #. translators: %s: form name
-#: src/Markdown/Converter.php:286
+#: src/Markdown/Converter.php:298
 #, php-format
 msgid "Form: %s"
 msgstr ""
 
-#. translators: %s: form name
-#: src/Markdown/Converter.php:286
+#: src/Markdown/Converter.php:298
 msgid "Form"
 msgstr ""
 
 #. translators: %s: a link reading "the web page"
-#: src/Markdown/Converter.php:289
+#: src/Markdown/Converter.php:301
 #, php-format
 msgid "(fill it in on %s)"
 msgstr ""
 
-#: src/Markdown/Converter.php:292
+#: src/Markdown/Converter.php:304
 msgid "the web page"
 msgstr ""
 
-#: src/Markdown/Converter.php:293
+#: src/Markdown/Converter.php:305
 msgid "Fields:"
 msgstr ""
 
 #. translators: %s: title of an embedded map, video or app
-#: src/Markdown/Converter.php:327
+#: src/Markdown/Converter.php:339
 #, php-format
 msgid "Embedded: %s"
 msgstr ""
 
-#. translators: %s: title of an embedded map, video or app
-#: src/Markdown/Converter.php:327
+#: src/Markdown/Converter.php:339
 msgid "Embedded content"
 msgstr ""
 
-#. translators: 1: search URL, ending in `?q=`, 2: list of language codes
-#: src/Search.php:313
+#: src/Search/Endpoint.php:608
 #, php-format
 msgid "Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language."
 msgstr ""
 
-#. translators: %s: search URL, ending in `?q=`
-#: src/Search.php:315
+#: src/Search/Endpoint.php:610
 #, php-format
 msgid "Search every page at `%s` followed by your query."
 msgstr ""

@@ -27,11 +27,13 @@ Both responses carry `X-Robots-Tag: noindex`, and the same policy as `Content-Si
 
 Content that a block draws with JavaScript (maps, HubSpot forms, API-fed carousels) has no HTML to convert, so it is missing from the markdown.
 
-**Search for agents** follows Cloudflare's [Search for Agents](https://developers.cloudflare.com/ai-search/how-to/search-for-agents/): `GET /.well-known/search?q={query}` answers with the most relevant pages as `text/markdown`, under a `# Search results for: "<query>"` heading and with an `Accept-Query` header, which is how agents and Cloudflare's [agent-readiness scanner](https://isitagentready.com/) tell search results from an ordinary page. It is WordPress' own search, ranked as the site's search page ranks it, over the public post types not excluded from search, without what Yoast or Rank Math set to noindex. Each result is a line as an archive's markdown lists it -- link, date for an article, a product's price -- with its markdown URL after the link and only a description an editor wrote: the excerpt, else the post's own Yoast or Rank Math meta description, else none (a generated one would render each result's content for every query the cache has not seen). 10 results by default (`gds/llms/search_per_page`). An HTTP `QUERY` request with the query as its body, plain text or JSON `{"q": "..."}`, is answered the same. Like the markdown it is answered after every `template_redirect` hook, so a login wall stops it too.
+**Search for agents** follows Cloudflare's [Search for Agents](https://developers.cloudflare.com/ai-search/how-to/search-for-agents/): `GET /.well-known/search?q={query}` answers with matching pages as `text/markdown`, under a `# Search results for: "<query>"` heading and with an `Accept-Query` header, which is how agents and Cloudflare's [agent-readiness scanner](https://isitagentready.com/) tell search results from an ordinary page. Transport and Markdown formatting are separated from retrieval through `Search\Provider`:
 
+- **Providers**: uses **Relevanssi** (`Search\RelevanssiProvider`) automatically when Relevanssi is active -- preserving the site's index, stemming, synonyms, ACF/PDF fields and query-matched snippets -- and otherwise falls back to **WordPress** (`Search\WordPressProvider`), respecting public searchable post types, Yoast/Rank Math noindex, and WooCommerce's `exclude-from-search` visibility and hide-out-of-stock setting. Sites using **FacetWP** can wire `Search\FacetWPProvider` to expose selected facets with live refinement counts; sites using external engines (AddSearch, Cloudflare AI Search, Typesense, UCP) can register their own `Search\Provider` via `gds/llms/search_provider` or disable the endpoint with `gds/llms/search_enabled`.
+- **Filters & browsing**: accepts `type`, `category`, `after`, `before`, `sort` (`relevance`, `date`), `page`, and for WooCommerce shops `product_cat`, `min_price`, `max_price`, `in_stock` and `price_asc`/`price_desc` sorting. Filter-only requests without `q` (`/.well-known/search?type=product&max_price=2000`) are supported; requests with neither `q` nor any filter, or with an invalid parameter, return `400` with a Markdown parameter reference.
+- **Results**: 10 per page by default (`gds/llms/search_per_page`), with total count, pagination links, each item's page and markdown links, article date, product price/availability/SKU, and snippet (Relevanssi's matched excerpt, else the post's hand-written excerpt or Yoast/Rank Math meta description -- `the_content` is never rendered). An HTTP `QUERY` request with a plain-text query or JSON body (`{"q": "...", "type": "product"}`) is answered the same. Like the markdown it is answered last on `template_redirect`, so a login wall stops it too.
 - **Languages**: only at the site's root, and with Polylang it searches every language by default (decided: an agent reads the endpoint off any page and should not have to swap a prefix), unless `lang` names one (`/.well-known/search?q=pumps&lang=fi`); a language the site does not have is a 400. Each result's URL carries its language. `/fi/.well-known/search` is not served.
-- **Empty query**: a missing or empty `q` is a 400 with a short markdown note on how to search. Queries are cut at 200 characters and echoed escaped.
-- **Advertised** in every HTML page's `<head>` as `agent:instructions`, `agent:endpoint`, `agent:method` and `agent:documentation` meta tags, and in the markdown's frontmatter as an `agent:` block with the same entries. llms.txt says so in its intro (`search`), with the `lang` parameter where there are several languages.
+- **Advertised** in every HTML page's `<head>` as `agent:instructions`, `agent:endpoint`, `agent:method` and `agent:documentation` meta tags, and in the markdown's frontmatter as an `agent:` block with the same entries -- derived from the active provider's capabilities and filters. llms.txt says so in its intro (`search`), with the `lang` parameter where there are several languages.
 - **Caching**: `public, max-age=0, s-maxage=300` (`gds/llms/search_cache_control`), with `X-Robots-Tag: noindex`: a CDN caches each URL -- each query -- for five minutes. With sage-cachetags the response carries the listed posts' surrogate keys and one for any change to a searchable post type, so a CDN purging by tag drops it on an edit. Its URL is not stored in sage-cachetags' table, where one row per query would grow without limit, so a cache that only purges by URL, Kinsta's page cache, serves it at most five minutes stale.
 - Nothing is logged; the web server's access log records the URL, query included, as it does for the site's own search page.
 
@@ -63,7 +65,11 @@ Web servers that deny dot-paths need `/.well-known/` let through to WordPress; W
 | `gds/llms/markdown_noindex` | `true` | Return `false` to serve no markdown at all for a post or term archive set to noindex. Gets the `WP_Post` or `WP_Term`. |
 | `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt and markdown responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
 | `gds/llms/search_enabled` | `true` | Return `false` to answer no `/.well-known/search` and advertise none. |
-| `gds/llms/search_per_page` | 10 | How many results a search answers with, at most 100. |
+| `gds/llms/search_provider` | `RelevanssiProvider` when Relevanssi is active, else `WordPressProvider` | Return a `Search\Provider` (`FacetWPProvider`, or a custom provider for AddSearch, Cloudflare AI Search, etc.). |
+| `gds/llms/search_post_types` | public, viewable types not excluded from search (excluding `attachment`) | Restrict or reorder searchable post types (e.g. drop `product` when WooCommerce UCP handles product discovery). |
+| `gds/llms/search_filters` | `type`, `category`, `after`, `before`, plus WooCommerce filters where active | Add custom `Search\Filter` definitions (`Filter::taxonomy()`, `Filter::meta()`, `Filter::enum()`) or remove defaults. |
+| `gds/llms/search_query_args` | built `WP_Query` args | Adjust `WP_Query` arguments before execution (gets the `Search\Request`). |
+| `gds/llms/search_per_page` | 10 | How many results a search page answers with, at most 100. |
 | `gds/llms/search_cache_control` | `public, max-age=0, s-maxage=300` | `Cache-Control` for search results, never sent to logged-in users. Short because a cache purging by URL can only let them expire. Return `''` to send none. |
 
 ```php
@@ -92,6 +98,20 @@ add_filter('gds/llms/markdown_mode', fn () => 'page');
 // Or, staying in content mode: intranet pages are gated by their template.
 add_filter('gds/llms/markdown_available', fn (bool $available, mixed $object) => $available
     && ! ($object instanceof WP_Post && get_page_template_slug($object) === 'template-intra.php'), 10, 2);
+
+// Add a custom brand taxonomy filter to /.well-known/search.
+add_filter('gds/llms/search_filters', function (array $filters): array {
+    $filters[] = GeneroWP\Llms\Search\Filter::taxonomy('product_brand', 'brand', 'Brand');
+
+    return $filters;
+});
+
+// Or back /.well-known/search with FacetWP facets and live refinement counts.
+add_filter('gds/llms/search_provider', fn () => GeneroWP\Llms\Search\FacetWPProvider::make(
+    facets: ['product_cat', 'brand', 'price'],
+    searchFacet: 'search',
+    queryArgs: ['post_type' => 'product'],
+));
 ```
 
 ## Coexistence

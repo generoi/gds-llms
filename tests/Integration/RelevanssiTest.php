@@ -1,0 +1,108 @@
+<?php
+
+namespace GeneroWP\Llms\Tests\Integration;
+
+use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Search\RelevanssiProvider;
+use WP_Post;
+use WP_Query;
+use WP_UnitTestCase;
+
+/**
+ * Against a fake Relevanssi (tests/stubs/relevanssi.php), in processes of its
+ * own: defining relevanssi_do_query() would make Relevanssi look active to
+ * every later test.
+ *
+ * @runTestsInSeparateProcesses
+ *
+ * @preserveGlobalState disabled
+ */
+class RelevanssiTest extends WP_UnitTestCase
+{
+    public function set_up(): void
+    {
+        parent::set_up();
+
+        require_once dirname(__DIR__).'/stubs/relevanssi.php';
+        $this->set_permalink_structure('/%postname%/');
+        unset($GLOBALS['relevanssi_do_query'], $GLOBALS['relevanssi_do_excerpt']);
+    }
+
+    public function test_endpoint_auto_selects_relevanssi_provider_when_active(): void
+    {
+        $this->assertInstanceOf(RelevanssiProvider::class, Search::provider());
+    }
+
+    public function test_keyword_search_runs_through_relevanssi_with_filters_and_excerpts(): void
+    {
+        $post = self::factory()->post->create_and_get([
+            'post_title' => 'Silverstone Autonostin',
+            'post_excerpt' => '',
+            'post_content' => '<p>Body not rendered.</p>',
+        ]);
+        $cat = self::factory()->category->create(['slug' => 'lifts']);
+        wp_set_post_categories($post->ID, [$cat]);
+
+        $captured = null;
+        $GLOBALS['relevanssi_do_query'] = function (WP_Query $query) use ($post, &$captured) {
+            $captured = $query->query_vars;
+            $matched = clone $post;
+            $matched->relevanssi_excerpt = '<mark>Autonostin</mark> 4000 kg korjaamokäyttöön.';
+            $matched->relevance_score = 42.5;
+            $query->posts = [$matched];
+            $query->found_posts = 1;
+            $query->post_count = 1;
+
+            return $query->posts;
+        };
+
+        $response = (new Search)->response('autonostin', '', ['category' => 'lifts']);
+
+        $this->assertSame(200, $response['status']);
+        $this->assertIsArray($captured);
+        $this->assertSame('autonostin', $captured['s']);
+        $this->assertSame('lifts', $captured['tax_query'][0]['terms'][0]);
+        $this->assertStringContainsString('Autonostin 4000 kg korjaamokäyttöön.', $response['body']);
+        $this->assertStringNotContainsString('<mark>', $response['body']);
+        $this->assertSame(42.5, $response['response']->results[0]->score);
+    }
+
+    public function test_relevanssi_do_excerpt_is_used_when_post_has_no_inline_excerpt(): void
+    {
+        $post = self::factory()->post->create_and_get([
+            'post_title' => 'Industrial Pump',
+            'post_excerpt' => '',
+            'post_content' => '<p>Full body.</p>',
+        ]);
+
+        $GLOBALS['relevanssi_do_query'] = function (WP_Query $query) use ($post) {
+            $query->posts = [$post];
+            $query->found_posts = 1;
+            $query->post_count = 1;
+
+            return $query->posts;
+        };
+        $GLOBALS['relevanssi_do_excerpt'] = fn (WP_Post $p, string $q) => "Matched <strong>{$q}</strong> from PDF index.";
+
+        $response = (new Search)->response('pump');
+
+        $this->assertStringContainsString('Matched pump from PDF index.', $response['body']);
+    }
+
+    public function test_filter_only_query_falls_back_to_wp_query_without_calling_relevanssi(): void
+    {
+        $page = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Contact']);
+        $called = false;
+        $GLOBALS['relevanssi_do_query'] = function () use (&$called) {
+            $called = true;
+
+            return [];
+        };
+
+        $response = (new Search)->response('', '', ['type' => 'page']);
+
+        $this->assertFalse($called);
+        $this->assertSame(200, $response['status']);
+        $this->assertSame([$page], wp_list_pluck($response['posts'], 'ID'));
+    }
+}

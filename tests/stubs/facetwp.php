@@ -56,12 +56,20 @@ class FacetWP_Renderer
     /** @var array<string, mixed> */
     public $output = [];
 
+    /** @var WP_Query|null */
+    public $query = null;
+
+    /** @var array<string, mixed>|null */
+    public $lastParams = null;
+
     /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
     public function render($params)
     {
+        $this->lastParams = $params;
+
         return $this->output;
     }
 }

@@ -270,9 +270,9 @@ class Endpoint
             $files = [
                 ...(glob(__DIR__.'/*.php') ?: []),
                 ...(glob($src.'/Integrations/*.php') ?: []),
+                ...(glob($src.'/Search/*.php') ?: []),
                 ...(glob(dirname($src).'/resources/lang/*') ?: []),
                 $src.'/Format.php',
-                $src.'/Search.php',
             ];
             self::$codeVersion = max(array_map(fn (string $file) => (int) filemtime($file), $files));
         }

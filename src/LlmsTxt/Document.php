@@ -10,7 +10,7 @@ use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\JsonLd;
 use GeneroWP\Llms\Post;
-use GeneroWP\Llms\Search;
+use GeneroWP\Llms\Search\Endpoint as Search;
 use WP_Post;
 
 /**
