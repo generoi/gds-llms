@@ -161,8 +161,9 @@ class Converter
 
     /**
      * An element made a heading by ARIA (`role="heading"`) carries the same
-     * semantics for screen readers as `<h1>`–`<h6>`, with `aria-level`
-     * defaulting to 2 per WAI-ARIA and clamped to markdown's 1–6 range.
+     * semantics for screen readers as `<h1>`–`<h6>`, with invalid or missing
+     * `aria-level` defaulting to 2 per WAI-ARIA (or preserving a native
+     * heading's level) and levels above 6 clamped to 6.
      */
     protected function replaceAriaHeadings(Element $main): void
     {
@@ -171,15 +172,19 @@ class Converter
                 continue;
             }
 
+            if ($element->parentNode instanceof Element && $element->parentNode->closest('h1, h2, h3, h4, h5, h6') !== null) {
+                continue;
+            }
+
             $level = filter_var(trim((string) $element->getAttribute('aria-level')), FILTER_VALIDATE_INT);
 
-            if ($level === false) {
+            if ($level === false || $level < 1) {
                 if ($element->matches('h1, h2, h3, h4, h5, h6')) {
                     continue;
                 }
                 $level = 2;
             } else {
-                $level = min(6, max(1, $level));
+                $level = min(6, $level);
             }
 
             $tag = 'h'.$level;
