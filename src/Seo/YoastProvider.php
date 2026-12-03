@@ -25,8 +25,8 @@ class YoastProvider extends AbstractProvider
      * not be advertised to models either.
      *
      * for_post() is false only without an indexable (an excluded type or
-     * status); a noindexed post has one, and says so in its robots value,
-     * whether set on the post or by its post type's default.
+     * status); a noindexed post has one, and its indexable says so whether set
+     * on the post or by its post type's default.
      */
     public function description(int $postId): ?string
     {
@@ -36,7 +36,7 @@ class YoastProvider extends AbstractProvider
 
         $meta = YoastSEO()->meta->for_post($postId);
 
-        if ($meta === false || ($meta->robots['index'] ?? '') === 'noindex') {
+        if (! is_object($meta) || $this->isMetaNoindex($meta)) {
             return null;
         }
 
@@ -83,7 +83,32 @@ class YoastProvider extends AbstractProvider
             ? YoastSEO()->meta->for_post($object->ID)
             : YoastSEO()->meta->for_term($object->term_id);
 
-        return $meta && ($meta->robots['index'] ?? '') === 'noindex';
+        return is_object($meta) && $this->isMetaNoindex($meta);
+    }
+
+    /**
+     * Whether an indexable is set to noindex on itself or by its post type or
+     * taxonomy default, ignoring site-wide `blog_public = 0` (which Yoast
+     * applies to `$meta->robots` via `wpseo_robots_array`).
+     */
+    protected function isMetaNoindex(object $meta): bool
+    {
+        // Read `$meta->indexable` directly rather than via `??` or `isset()`:
+        // Yoast's Meta::__isset() only checks presentation properties, whereas
+        // Meta::__get() falls back to context->indexable.
+        $indexable = $meta->indexable;
+
+        if (! $indexable) {
+            return false;
+        }
+
+        if (! YoastSEO()->helpers->robots->is_indexable($indexable)) {
+            return true;
+        }
+
+        return $indexable->is_robots_noindex === null
+            && $indexable->object_type === 'post'
+            && get_post_status((int) $indexable->object_id) === 'private';
     }
 
     /**
