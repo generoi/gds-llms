@@ -393,6 +393,26 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Embedded content](https://example.com/app/uploads/model/)', $markdown);
     }
 
+    public function test_wordpress_post_embed_iframe_is_dropped_when_fallback_blockquote_precedes_it(): void
+    {
+        $markdown = $this->convert(
+            '<blockquote class="wp-embedded-content" data-secret="Lxz8nhxXka"><a href="https://example.com/recycling-points/">Recycling points</a></blockquote>'."\n"
+            .'<iframe class="wp-embedded-content" sandbox="allow-scripts" src="https://example.com/recycling-points/embed/#?secret=Lxz8nhxXka" title="“Recycling points” — Example"></iframe>'
+            .'<blockquote class="wp-embedded-content" data-secret="Abc123"><p><a href="https://example.com/news/">News</a></p></blockquote>'
+            .'<p><iframe class="wp-embedded-content" sandbox="allow-scripts" src="https://example.com/news/embed/#?secret=Abc123" title="“News” — Example"></iframe></p>'
+        );
+
+        $this->assertStringContainsString('> [Recycling points](https://example.com/recycling-points/)', $markdown);
+        $this->assertStringNotContainsString('/recycling-points/embed/', $markdown);
+        $this->assertStringContainsString('> [News](https://example.com/news/)', $markdown);
+        $this->assertStringNotContainsString('/news/embed/', $markdown);
+
+        $standalone = $this->convert(
+            '<iframe class="wp-embedded-content" sandbox="allow-scripts" src="https://example.com/standalone/embed/#?secret=Solo" title="“Standalone” — Example"></iframe>'
+        );
+        $this->assertStringContainsString('[Embedded: “Standalone” — Example](https://example.com/standalone/embed/#?secret=Solo)', $standalone);
+    }
+
     public function test_iframes_held_back_for_consent_become_links(): void
     {
         $markdown = $this->convert('<gds-cmp-embed as="iframe" consent="marketing" title="Company video" src="https://www.youtube.com/embed/abc"></gds-cmp-embed>');

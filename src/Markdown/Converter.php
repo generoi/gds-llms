@@ -348,10 +348,19 @@ class Converter
 
     /**
      * An embed's content is out of reach, but its title and address are not.
+     * WordPress post embeds already pair their iframe with a fallback
+     * blockquote that links the post, so the iframe is dropped when that
+     * blockquote precedes it.
      */
     protected function replaceIframes(Element $main): void
     {
         foreach ($main->querySelectorAll('iframe') as $iframe) {
+            if ($this->hasWpEmbedFallback($iframe)) {
+                $iframe->remove();
+
+                continue;
+            }
+
             $src = $iframe->getAttribute('src') ?: $iframe->getAttribute('data-src');
 
             if (! $src || str_starts_with($src, 'about:')) {
@@ -367,6 +376,37 @@ class Converter
             $link->append($title ? sprintf(__('Embedded: %s', 'gds-llms'), $title) : __('Embedded content', 'gds-llms'));
             $iframe->replaceWith($this->paragraph($link));
         }
+    }
+
+    /**
+     * Core's post embed pairs a fallback `<blockquote class="wp-embedded-content">`
+     * with `<iframe class="wp-embedded-content">`, sometimes wrapping the iframe
+     * in a paragraph under `wpautop`.
+     */
+    protected function hasWpEmbedFallback(Element $iframe): bool
+    {
+        if (! $iframe->matches('.wp-embedded-content')) {
+            return false;
+        }
+
+        $previous = $iframe->previousElementSibling;
+        if (
+            ! $previous
+            && $iframe->parentNode instanceof Element
+            && $iframe->parentNode->localName === 'p'
+            && ! $iframe->nextElementSibling
+            && Format::text($iframe->parentNode->textContent) === ''
+        ) {
+            $previous = $iframe->parentNode->previousElementSibling;
+        }
+
+        if (! $previous || ! $previous->matches('blockquote.wp-embedded-content')) {
+            return false;
+        }
+
+        $link = $previous->querySelector('a[href]');
+
+        return $link !== null && Format::text($link->textContent) !== '';
     }
 
     /**
