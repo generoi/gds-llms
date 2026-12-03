@@ -5,12 +5,10 @@ namespace GeneroWP\Llms\Markdown;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\FacetWP;
-use GeneroWP\Llms\Integrations\RankMath;
 use GeneroWP\Llms\Integrations\WooCommerce;
-use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
+use GeneroWP\Llms\Seo\Seo;
 use WP_Post;
-use WP_Term;
 
 /**
  * A markdown version of every page, at the page URL followed by `md/`:
@@ -182,12 +180,11 @@ class Endpoint
     }
 
     /**
-     * Whether Yoast or Rank Math sets a post or term to noindex.
+     * Whether any active SEO provider sets a post or term to noindex.
      */
     public static function isNoindex(mixed $object): bool
     {
-        return ($object instanceof WP_Post || $object instanceof WP_Term)
-            && (Yoast::isNoindex($object) || RankMath::isNoindex($object));
+        return Seo::isNoindex($object);
     }
 
     /**
@@ -294,6 +291,13 @@ class Endpoint
         if (self::url($path) === '') {
             $this->notFound();
         }
+
+        // Fallback capture on wp_footer (outside PageSource's output buffer
+        // display handler) when FacetWP's own preloader is disabled, so theme
+        // filters that call ob_start() -- Blade views, for example -- never run
+        // inside handleBuffer(). When preloading is on, capture() is a no-op
+        // and fill() reuses FWP()->display->json['preload_data'] directly.
+        add_action('wp_footer', [FacetWP::class, 'capture'], PHP_INT_MAX);
 
         (new PageSource)->start(function (string $html) use ($path): string {
             $html = FacetWP::fill($html, $path);

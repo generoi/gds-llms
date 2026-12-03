@@ -12,6 +12,9 @@ class FacetWP_Display
 
     /** @var array<string, bool> */
     public $active_extras = [];
+
+    /** @var array<string, mixed> */
+    public $json = [];
 }
 
 class FacetWP_Request

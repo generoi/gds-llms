@@ -1,25 +1,22 @@
 <?php
 
-namespace GeneroWP\Llms\Integrations;
+namespace GeneroWP\Llms\Seo;
 
 use WP_Post;
 use WP_Term;
 
-class Yoast
+class YoastProvider extends AbstractProvider
 {
-    public static function register(): void
-    {
-        add_filter('gds/llms/search_result_description', [self::class, 'searchDescription'], 10, 2);
-    }
+    public const META_PREFIX = '_yoast_wpseo_';
 
-    public static function searchDescription(string $description, WP_Post $post): string
-    {
-        return $description !== '' ? $description : self::postDescription($post);
-    }
-
-    public static function isActive(): bool
+    public function isActive(): bool
     {
         return function_exists('YoastSEO');
+    }
+
+    public function register(): void
+    {
+        add_action('admin_init', [$this, 'disableLlmsTxt']);
     }
 
     /**
@@ -31,9 +28,9 @@ class Yoast
      * status); a noindexed post has one, and says so in its robots value,
      * whether set on the post or by its post type's default.
      */
-    public static function description(int $postId): ?string
+    public function description(int $postId): ?string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
@@ -51,9 +48,9 @@ class Yoast
      * replaced; '' without one. Not the post type's template, which would
      * describe it from its content.
      */
-    public static function postDescription(WP_Post $post): string
+    public function postDescription(WP_Post $post): string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
@@ -62,13 +59,23 @@ class Yoast
         return $description !== '' ? (string) wpseo_replace_vars($description, $post) : '';
     }
 
+    public function homeDescription(): string
+    {
+        return $this->head()['description'] ?? '';
+    }
+
+    public function sitemapUrl(): string
+    {
+        return $this->isActive() ? home_url('/sitemap_index.xml') : '';
+    }
+
     /**
      * Whether a post or term is set to noindex, on itself or by the default
      * for its type or taxonomy.
      */
-    public static function isNoindex(WP_Post|WP_Term $object): bool
+    public function isNoindex(WP_Post|WP_Term $object): bool
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return false;
         }
 
@@ -86,11 +93,11 @@ class Yoast
      *
      * @return array{title: string, description: string, image: string, schema: array<mixed>}|null
      */
-    public static function head(?WP_Post $post = null): ?array
+    public function head(?WP_Post $post = null): ?array
     {
         $meta = false;
 
-        if (self::isActive()) {
+        if ($this->isActive()) {
             $meta = $post ? YoastSEO()->meta->for_post($post->ID) : YoastSEO()->meta->for_home_page();
         }
 
@@ -109,6 +116,22 @@ class Yoast
     }
 
     /**
+     * Yoast's description templates, noindex defaults and per-term settings.
+     */
+    public function watchedOptions(): array
+    {
+        return ['wpseo_titles', 'wpseo_taxonomy_meta'];
+    }
+
+    /**
+     * Yoast's description, noindex and primary term meta all share this prefix.
+     */
+    public function watchesPostMeta(string $key): bool
+    {
+        return str_starts_with($key, self::META_PREFIX);
+    }
+
+    /**
      * Keep Yoast's own llms.txt switched off.
      *
      * Not just tidiness: nginx resolves `try_files $uri` before reaching
@@ -118,9 +141,9 @@ class Yoast
      * listens on `update_option_wpseo`. Admin only, where get_home_path()
      * resolves correctly and Yoast can therefore find the file it wrote.
      */
-    public static function disableLlmsTxt(): void
+    public function disableLlmsTxt(): void
     {
-        if (! self::isActive() || RankMath::handlesLlmsTxt()) {
+        if (! $this->isActive() || Seo::handlesLlmsTxt()) {
             return;
         }
 

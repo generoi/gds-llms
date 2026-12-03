@@ -7,9 +7,8 @@ use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\Kinsta;
 use GeneroWP\Llms\Integrations\Polylang;
-use GeneroWP\Llms\Integrations\RankMath;
-use GeneroWP\Llms\Integrations\Yoast;
 use GeneroWP\Llms\Robots;
+use GeneroWP\Llms\Seo\Seo;
 
 /**
  * Serves /llms.txt from a rewrite rule instead of a generated file on disk.
@@ -55,12 +54,6 @@ class Endpoint
         'woocommerce_prices_include_tax',
         'woocommerce_feature_ucp_enabled',
         'default_product_cat',
-        // Yoast's description templates, used where a post has none of its own,
-        // and its noindex defaults.
-        'wpseo_titles',
-        // Yoast's per-term settings, and Rank Math's defaults: noindex.
-        'wpseo_taxonomy_meta',
-        'rank-math-options-titles',
     ];
 
     /**
@@ -78,7 +71,6 @@ class Endpoint
         add_action('wp_loaded', [$this, 'maybeFlushRewriteRules']);
         add_filter('query_vars', [$this, 'addQueryVar']);
         add_action('template_redirect', [$this, 'maybeSend'], 0);
-        add_action('admin_init', [Yoast::class, 'disableLlmsTxt']);
 
         // Covers new posts, and wp_publish_post() -- a scheduled post going
         // live -- which fires no post_updated.
@@ -119,7 +111,7 @@ class Endpoint
 
     public function addRewriteRule(): void
     {
-        if (RankMath::handlesLlmsTxt()) {
+        if (Seo::handlesLlmsTxt()) {
             return;
         }
 
@@ -142,7 +134,7 @@ class Endpoint
      */
     public function maybeFlushRewriteRules(): void
     {
-        if (RankMath::handlesLlmsTxt()) {
+        if (Seo::handlesLlmsTxt()) {
             return;
         }
 
@@ -167,7 +159,7 @@ class Endpoint
 
     public function maybeSend(): void
     {
-        if (! $this->isRequested() || RankMath::handlesLlmsTxt()) {
+        if (! $this->isRequested() || Seo::handlesLlmsTxt()) {
             return;
         }
 
@@ -270,6 +262,7 @@ class Endpoint
             $files = [
                 ...(glob(__DIR__.'/*.php') ?: []),
                 ...(glob($src.'/Integrations/*.php') ?: []),
+                ...(glob($src.'/Seo/*.php') ?: []),
                 ...(glob($src.'/Search/*.php') ?: []),
                 ...(glob(dirname($src).'/resources/lang/*') ?: []),
                 $src.'/Format.php',
@@ -367,20 +360,6 @@ class Endpoint
     public const POST_FIELDS = ['post_title', 'post_excerpt', 'post_content', 'post_name', 'post_parent', 'post_password', 'menu_order'];
 
     /**
-     * Meta the document reads: Yoast's description, noindex and primary term,
-     * all under this prefix. An allowlist, because what else gets written to a
-     * published post is open-ended -- WooCommerce's stock and price sync on
-     * every sale, oEmbed caches, other plugins' bookkeeping. A Yoast template
-     * reading some other custom field refreshes with CACHE_TTL or the next edit.
-     */
-    public const META_PREFIX = '_yoast_wpseo_';
-
-    /**
-     * Rank Math's noindex setting, on a post or a term.
-     */
-    public const RANK_MATH_ROBOTS = 'rank_math_robots';
-
-    /**
      * Only content that can appear in the document: not revisions, autosaves
      * (every minute while someone edits) or orders and other non-public types,
      * which would otherwise flush it on every checkout.
@@ -464,11 +443,16 @@ class Endpoint
     }
 
     /**
+     * Only SEO meta the document reads: an allowlist declared by each SEO
+     * provider, because what else gets written to a published post is
+     * open-ended -- WooCommerce's stock and price sync on every sale, oEmbed
+     * caches, other plugins' bookkeeping.
+     *
      * @param  int|int[]  $metaId
      */
     public function flushForPostMeta(int|array $metaId, int $postId, string $key): void
     {
-        if (! str_starts_with($key, self::META_PREFIX) && $key !== self::RANK_MATH_ROBOTS) {
+        if (! Seo::watchesPostMeta($key)) {
             return;
         }
 
@@ -483,7 +467,7 @@ class Endpoint
      */
     public function flushForTermMeta(int|array $metaId, int $termId, string $key): void
     {
-        if ($key === self::RANK_MATH_ROBOTS) {
+        if (Seo::watchesTermMeta($key)) {
             $this->scheduleFlush();
         }
     }
@@ -505,7 +489,7 @@ class Endpoint
      */
     public function flushForOption(string $option): void
     {
-        if (in_array($option, self::OPTIONS, true) || $option === 'theme_mods_'.get_stylesheet()) {
+        if (in_array($option, self::OPTIONS, true) || $option === 'theme_mods_'.get_stylesheet() || Seo::watchesOption($option)) {
             $this->scheduleFlush();
         }
     }

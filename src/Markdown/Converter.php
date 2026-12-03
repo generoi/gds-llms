@@ -117,7 +117,7 @@ class Converter
         foreach ($main->querySelectorAll('h1') as $heading) {
             $text = Format::text($heading->textContent);
 
-            if ($text !== '' && preg_match('/^'.preg_quote($text, '/').'(\s+[-–—|·•»]\s|$)/iu', $title)) {
+            if ($text !== '' && preg_match('/^'.preg_quote($text, '/').'(?::\s|\s+[-–—|·•»]\s|$)/iu', $title)) {
                 return true;
             }
         }

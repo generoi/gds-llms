@@ -45,8 +45,10 @@ class FacetWPTest extends WP_UnitTestCase
     {
         // Other tests render content with FWP() defined; an empty page has no facets to fill.
         FWP()->display->active_facets = [];
+        FWP()->display->json = [];
         FWP()->facet->query = null;
         FWP()->facet->lastParams = null;
+        FacetWP::reset();
 
         parent::tear_down();
     }
@@ -161,6 +163,34 @@ class FacetWPTest extends WP_UnitTestCase
         FWP()->display->active_facets = [];
 
         $this->assertSame($this->page(), FacetWP::fill($this->page(), 'https://example.com/references/'));
+    }
+
+    public function test_preloaded_facets_are_reused_without_rendering_again(): void
+    {
+        FWP()->display->json['preload_data'] = FWP()->facet->output;
+
+        FacetWP::capture();
+        $this->assertNull(FWP()->facet->lastParams, 'capture() skips rendering when FacetWP already preloaded.');
+
+        $html = FacetWP::fill($this->page(), 'https://example.com/references/');
+
+        $this->assertNull(FWP()->facet->lastParams, 'fill() reused FacetWP preload_data without calling render().');
+        $this->assertStringContainsString('<strong>Industries</strong>', $html);
+        $this->assertStringContainsString('<p>24 results, page 1 of 3.</p>', $html);
+    }
+
+    public function test_captured_facets_fill_without_rendering_again_in_the_buffer_handler(): void
+    {
+        FacetWP::capture();
+        $capturedParams = FWP()->facet->lastParams;
+        FWP()->facet->lastParams = null;
+
+        $html = FacetWP::fill($this->page(), 'https://example.com/references/');
+
+        $this->assertNotNull($capturedParams);
+        $this->assertNull(FWP()->facet->lastParams, 'fill() reused the output captured on wp_footer.');
+        $this->assertStringContainsString('<strong>Industries</strong>', $html);
+        $this->assertStringContainsString('<p>24 results, page 1 of 3.</p>', $html);
     }
 
     public function test_facetwp_search_provider_derives_filters_and_renders_refinement_facets(): void

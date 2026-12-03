@@ -16,6 +16,14 @@ use GeneroWP\Llms\Markdown\Html;
  */
 class FacetWP
 {
+    /**
+     * Facet render output captured during `wp_footer`, before the output buffer
+     * display handler runs.
+     *
+     * @var array<string, mixed>|null
+     */
+    protected static ?array $captured = null;
+
     public static function isActive(): bool
     {
         return function_exists('FWP');
@@ -31,21 +39,77 @@ class FacetWP
     }
 
     /**
-     * $html with the facet placeholders FacetWP printed while rendering it
-     * filled in as links, relative to the listing at $base.
+     * Pre-render active facets during `wp_footer` only when FacetWP's own
+     * preloader (`front_scripts()` at priority 25) did not already populate
+     * `json['preload_data']`. Running here rather than inside PageSource's
+     * output buffer display handler keeps nested `ob_start()` calls (such as
+     * Blade views in `facetwp_pager_html` filters) legal.
      */
-    public static function fill(string $html, string $base): string
+    public static function capture(): void
     {
-        if (! self::isActive() || ! FWP()->display->active_facets) {
-            return $html;
+        if (! self::isActive() || ! FWP()->display->active_facets || self::preloaded() !== null) {
+            return;
         }
 
+        self::$captured = self::renderActiveFacets();
+    }
+
+    public static function reset(): void
+    {
+        self::$captured = null;
+    }
+
+    /**
+     * Facet render output FacetWP already computed for its own preloader on
+     * `wp_footer` (priority 25), if every active facet is present.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected static function preloaded(): ?array
+    {
+        $preload = FWP()->display->json['preload_data'] ?? null;
+
+        if (! is_array($preload) || ! isset($preload['facets']) || ! is_array($preload['facets'])) {
+            return null;
+        }
+
+        if (array_diff_key(FWP()->display->active_facets, $preload['facets']) !== []) {
+            return null;
+        }
+
+        return $preload;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected static function renderActiveFacets(): array
+    {
         $request = FWP()->request;
         $overrides = $request->process_preload_overrides([
             'facets' => FWP()->display->active_facets,
             'extras' => FWP()->display->active_extras,
         ]);
-        $output = FWP()->facet->render($request->process_preload_data(false, $overrides));
+
+        return (array) FWP()->facet->render($request->process_preload_data(false, $overrides));
+    }
+
+    /**
+     * $html with the facet placeholders FacetWP printed while rendering it
+     * filled in as links, relative to the listing at $base.
+     */
+    public static function fill(string $html, string $base): string
+    {
+        $output = self::$captured;
+        self::$captured = null;
+
+        if ($output === null) {
+            if (! self::isActive() || ! FWP()->display->active_facets) {
+                return $html;
+            }
+
+            $output = self::preloaded() ?? self::renderActiveFacets();
+        }
 
         foreach ($output['facets'] ?? [] as $name => $facetHtml) {
             $facet = FWP()->helper->get_facet_by_name($name);
