@@ -130,6 +130,19 @@ class CacheTags
     }
 
     /**
+     * The tags cleared by any change to a post of these types, which
+     * sage-cachetags only has after v2.5.3; before it, by one being published
+     * or unpublished.
+     *
+     * @param  string[]  $postTypes
+     * @return array<mixed>
+     */
+    public static function anyArchive(array $postTypes): array
+    {
+        return method_exists(CoreTags::class, 'anyArchive') ? CoreTags::anyArchive($postTypes) : CoreTags::archive($postTypes);
+    }
+
+    /**
      * sage-cachetags' own verdict where it has one; it arrived after v2.5.3,
      * which the fleet runs and which tags every request. Without it, the two
      * cases that must never reach the edge.

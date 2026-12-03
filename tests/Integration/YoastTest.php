@@ -4,6 +4,7 @@ namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\Endpoint;
+use GeneroWP\Llms\Search;
 use WP_UnitTestCase;
 
 /**
@@ -44,6 +45,19 @@ class YoastTest extends WP_UnitTestCase
 
         add_filter('gds/llms/markdown_noindex', '__return_false');
         $this->assertFalse((new Endpoint)->isAvailable());
+    }
+
+    public function test_noindexed_posts_are_left_out_of_search_results(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        $listed = self::factory()->post->create(['post_title' => 'Pumps']);
+        $hidden = self::factory()->post->create(['post_title' => 'Pumps, thank you']);
+        $GLOBALS['yoast_noindex'] = [$hidden];
+
+        $response = (new Search)->response('pumps');
+
+        $this->assertSame([$listed], wp_list_pluck($response['posts'], 'ID'));
+        $this->assertStringNotContainsString('thank you', $response['body']);
     }
 
     public function test_noindexed_pages_and_terms_are_left_out_of_llms_txt(): void

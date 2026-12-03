@@ -7,6 +7,17 @@ use WP_UnitTestCase;
 
 class ConverterTest extends WP_UnitTestCase
 {
+    /**
+     * These assert the page's own fields up to the closing `---`; the
+     * `agent:` block that follows them is SearchTest's.
+     */
+    public function set_up(): void
+    {
+        parent::set_up();
+
+        add_filter('gds/llms/search_enabled', '__return_false');
+    }
+
     protected function page(string $main, string $head = '<title>Page title</title>', string $lang = ''): string
     {
         return (new Converter('https://example.com/page/'))->page(

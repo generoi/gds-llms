@@ -68,7 +68,7 @@ class ArchiveSource implements Source
     protected function results(int $page, int $pages): string
     {
         $html = '<p>'.esc_html(Format::resultCount((int) $this->query->found_posts, $page, $pages)).'</p>';
-        $html .= $this->list(array_map(fn (WP_Post $post) => $this->item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
+        $html .= $this->list(array_map(fn (WP_Post $post) => self::item($post), array_filter($this->query->posts, fn ($post) => $post instanceof WP_Post)));
 
         // The neighbouring pages' own markdown, where a reader paging through
         // is going: the count above says which page of how many this is.
@@ -139,9 +139,18 @@ class ArchiveSource implements Source
         return $links && $taxonomy ? '<p><strong>'.esc_html((string) $taxonomy->labels->name).'</strong></p>'.$this->list($links) : '';
     }
 
-    protected function item(WP_Post $post): string
+    /**
+     * One post's line: its link, and the link to its markdown where given
+     * (search results, which an agent reads either way), its date, a
+     * product's price and its description.
+     */
+    public static function item(WP_Post $post, string $markdownUrl = ''): string
     {
         $item = sprintf('<a href="%s">%s</a>', esc_url((string) get_permalink($post)), esc_html(get_the_title($post)));
+
+        if ($markdownUrl !== '') {
+            $item .= sprintf(' (<a href="%s">markdown</a>)', esc_url($markdownUrl));
+        }
 
         if (Post::isDated($post)) {
             $item .= ' ('.esc_html((string) get_the_date('Y-m-d', $post)).')';

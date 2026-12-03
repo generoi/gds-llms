@@ -13,6 +13,11 @@ use GeneroWP\Llms\Format;
 class Frontmatter
 {
     /**
+     * Fields written as an indented block rather than on one line.
+     */
+    protected const BLOCK_FIELDS = ['agent'];
+
+    /**
      * @param  string  $base  absolute URL of the page, the `url` without a canonical link
      */
     public function __construct(protected HTMLDocument $doc, protected string $base) {}
@@ -64,6 +69,17 @@ class Frontmatter
 
         $lines = [];
         foreach (array_filter($fields) as $name => $value) {
+            // Cloudflare's `agent:` block is a nested mapping, as its own
+            // markdown and agent-readiness scanner write it.
+            if (in_array($name, self::BLOCK_FIELDS, true) && is_array($value)) {
+                $lines[] = $name.':';
+                foreach (array_filter($value) as $key => $item) {
+                    $lines[] = '  '.$key.': '.wp_json_encode($item, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                }
+
+                continue;
+            }
+
             $lines[] = $name.': '.wp_json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
 
