@@ -321,6 +321,7 @@ class WooCommerce
                 taxonomy: 'product_cat',
                 label: 'Product category',
                 description: 'Filter products by category slug',
+                postTypes: ['product'],
             );
         }
 
@@ -329,6 +330,7 @@ class WooCommerce
                 taxonomy: 'product_tag',
                 label: 'Product tag',
                 description: 'Filter products by tag slug',
+                postTypes: ['product'],
             );
         }
 
@@ -337,15 +339,7 @@ class WooCommerce
                 taxonomy: 'product_brand',
                 label: 'Product brand',
                 description: 'Filter products by brand slug',
-            );
-        }
-
-        foreach (self::attributeTaxonomies() as $taxonomy => $label) {
-            $filters[] = Filter::taxonomy(
-                taxonomy: $taxonomy,
-                param: $taxonomy,
-                label: $label,
-                description: sprintf('Filter products by %s attribute slug', strtolower($label)),
+                postTypes: ['product'],
             );
         }
 
@@ -527,6 +521,18 @@ class WooCommerce
             postTypes: ['product'],
         );
 
+        foreach (self::attributeTaxonomies() as $taxonomy => $label) {
+            if (taxonomy_exists($taxonomy)) {
+                $filters[] = Filter::taxonomy(
+                    taxonomy: $taxonomy,
+                    param: $taxonomy,
+                    label: $label,
+                    description: sprintf('Filter products by %s attribute slug', strtolower($label)),
+                    postTypes: ['product'],
+                );
+            }
+        }
+
         return $filters;
     }
 
@@ -589,30 +595,24 @@ class WooCommerce
     }
 
     /**
-     * Public global product attribute taxonomies (`pa_*`), keyed taxonomy => label.
+     * Global WooCommerce product attribute taxonomies (`pa_*` => label) opted
+     * into by the site via `gds/llms/search_woocommerce_attributes`.
+     *
+     * Opt-in by default: ERP-backed stores routinely register hundreds of
+     * technical spec attributes (`pa_*`) that would bloat discovery metadata
+     * and usage docs if all were exposed automatically.
      *
      * @return array<string, string>
      */
     protected static function attributeTaxonomies(): array
     {
-        $attributes = [];
-
-        if (self::isActive()) {
-            foreach (wc_get_attribute_taxonomies() as $attribute) {
-                $taxonomy = 'pa_'.$attribute->attribute_name;
-                if (taxonomy_exists($taxonomy)) {
-                    $attributes[$taxonomy] = (string) ($attribute->attribute_label ?: $attribute->attribute_name);
-                }
-            }
-        }
-
         /**
          * Global WooCommerce product attribute taxonomies (`pa_*` => label)
          * exposed as filters on /.well-known/search.
          *
          * @param  array<string, string>  $attributes
          */
-        return apply_filters('gds/llms/search_woocommerce_attributes', $attributes);
+        return apply_filters('gds/llms/search_woocommerce_attributes', []);
     }
 
     /**

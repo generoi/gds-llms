@@ -201,9 +201,13 @@ class FacetWPTest extends WP_UnitTestCase
         $response = (new Search)->handle(['q' => 'case', 'industry' => 'health', 'price' => '100,500'], $provider);
 
         $this->assertSame(200, $response['status']);
-        $this->assertSame('case', FWP()->facet->lastParams['facets']['search']);
-        $this->assertSame(['health'], FWP()->facet->lastParams['facets']['industries']);
-        $this->assertSame(['100', '500'], FWP()->facet->lastParams['facets']['price']);
+        $facetsByName = [];
+        foreach (FWP()->facet->lastParams['facets'] as $entry) {
+            $facetsByName[$entry['facet_name']] = $entry['selected_values'];
+        }
+        $this->assertSame('case', $facetsByName['search']);
+        $this->assertSame(['health'], $facetsByName['industries']);
+        $this->assertSame(['100', '500'], $facetsByName['price']);
         $this->assertStringContainsString('[Health Case]('.get_permalink($post).')', $response['body']);
         $this->assertStringContainsString('## Refine search', $response['body']);
         $this->assertStringContainsString('**Industries:**', $response['body']);

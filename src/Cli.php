@@ -33,7 +33,7 @@ class Cli
      * [--info]
      * : Show active provider, registered filters, sorts, cache status and advertisement.
      *
-     * [--filter=<key=value>]
+     * [--filter=<pairs>]
      * : Filter parameter(s) as key=value (comma-separate multiple pairs, e.g. type=product,in_stock=true).
      *
      * [--sort=<sort>]
@@ -85,6 +85,7 @@ class Cli
             'Provider: '.$provider::class,
             'Natural language: '.(SearchEndpoint::supportsNaturalLanguage($provider) ? 'yes' : 'no'),
             'External object cache: '.($extCache ? 'active (group: '.SearchEndpoint::CACHE_GROUP.')' : 'inactive'),
+            'Search engines: '.(get_option('blog_public') ? 'allowed' : 'discouraged (blog_public=0; Yoast/Rank Math may mark all posts noindex)'),
             'Sorts: '.implode(', ', $provider->sorts()),
             'Instructions: '.$ad['instructions'],
             '',

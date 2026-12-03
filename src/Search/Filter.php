@@ -120,7 +120,7 @@ class Filter implements QueryFilter
         $resolvedLabel = $label ?? ($object ? (string) $object->labels->name : $taxonomy);
         $resolvedTypes = $postTypes !== []
             ? array_values($postTypes)
-            : ($object ? array_values(array_filter((array) $object->object_type, 'is_string')) : []);
+            : ($object ? array_values(array_filter((array) $object->object_type, static fn (string $t) => is_post_type_viewable($t))) : []);
 
         return new self(
             name: $param ?? $taxonomy,
@@ -397,7 +397,7 @@ class Filter implements QueryFilter
         $queryArgs = [
             'taxonomy' => $taxonomy,
             'hide_empty' => true,
-            'number' => self::MAX_TERM_HINTS + 1,
+            'number' => (self::MAX_TERM_HINTS + 1) * 4,
             'orderby' => 'count',
             'order' => 'DESC',
             'fields' => 'slugs',
@@ -412,7 +412,7 @@ class Filter implements QueryFilter
             return '';
         }
 
-        $slugs = array_values(array_filter($slugs, 'is_string'));
+        $slugs = array_values(array_unique(array_filter($slugs, 'is_string')));
         $hasMore = count($slugs) > self::MAX_TERM_HINTS;
         $shown = array_slice($slugs, 0, self::MAX_TERM_HINTS);
 

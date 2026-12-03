@@ -71,7 +71,7 @@ Web servers that deny dot-paths need `/.well-known/` let through to WordPress; W
 | `gds/llms/search_filters` | `type`, `category`, `tag`, `after`, `before`, plus Polylang `lang` and WooCommerce filters where active | Add custom `Search\FilterContract` / `Search\QueryFilter` definitions or remove defaults. Gets the `Search\Provider`. |
 | `gds/llms/search_sorts` | `relevance`, `date`, plus WooCommerce sorts where active | Add or remove supported `sort` keys. Gets the `Search\Provider`. |
 | `gds/llms/search_query_args` | built `WP_Query` args | Adjust `WP_Query` arguments before execution (gets `Search\Request` and `Search\Provider`). |
-| `gds/llms/search_woocommerce_attributes` | public global `pa_*` attribute taxonomies | Limit or rename the WooCommerce product attributes exposed as search filters (`taxonomy => label`). |
+| `gds/llms/search_woocommerce_attributes` | `[]` | Opt in to global WooCommerce `pa_*` attribute taxonomies as search filters (`['pa_brand' => 'Brand']`). |
 | `gds/llms/search_result` | `Search\Result` built from a `WP_Post` | Enrich a result's snippet, language or display `$meta` badges. Gets the `WP_Post`. |
 | `gds/llms/search_result_description` | the post's excerpt, else Yoast/Rank Math meta description | Override or supply a fallback snippet for a post-backed result. Gets the `WP_Post`. |
 | `gds/llms/search_post_visible` | not set to noindex by Yoast or Rank Math | Return `false` to exclude a post from search results. Gets the `WP_Post`. |

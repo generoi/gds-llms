@@ -167,21 +167,57 @@ class FacetWPProvider implements Provider
         /** @var array<string, mixed> $queryArgs */
         $queryArgs = apply_filters('gds/llms/search_query_args', $queryArgs, $request, $this);
 
+        $facetEntries = [];
+        foreach ($selected as $facetName => $value) {
+            $facetEntries[] = [
+                'facet_name' => $facetName,
+                'selected_values' => $value,
+            ];
+        }
+
         $params = [
-            'facets' => $selected,
-            'query_args' => $queryArgs,
-            'template' => $this->template,
+            'facets' => $facetEntries,
+            'frozen_facets' => [],
             'http_params' => [
                 'get' => $request->queryParams(),
                 'uri' => Endpoint::PATH,
+                'url_vars' => [],
             ],
+            'template' => $this->template,
+            'extras' => ['pager' => true],
+            'soft_refresh' => 0,
+            'is_bfcache' => 0,
+            'first_load' => 1,
             'paged' => $request->page,
-            'per_page' => $request->perPage,
             'is_preload' => true,
         ];
 
-        $output = FWP()->facet->render($params);
-        $query = FWP()->facet->query;
+        $fwp = FWP();
+        $prevQueryVars = $fwp->request->query_vars;
+        $prevQueryArgs = $fwp->facet->query_args;
+        $prevFiltered = $fwp->is_filtered;
+        $prevModified = $fwp->is_modified;
+
+        $mergeQueryArgs = static fn (array $args): array => array_merge($args, $queryArgs);
+        add_filter('facetwp_query_args', $mergeQueryArgs, 1);
+
+        try {
+            if ($this->template === 'wp') {
+                $fwp->request->query_vars = $queryArgs;
+            }
+            $fwp->facet->query_args = null;
+            $fwp->is_filtered = false;
+            $fwp->is_modified = false;
+
+            $output = $fwp->facet->render($params);
+            $query = $fwp->facet->query;
+        } finally {
+            remove_filter('facetwp_query_args', $mergeQueryArgs, 1);
+            $fwp->request->query_vars = $prevQueryVars;
+            $fwp->facet->query_args = $prevQueryArgs;
+            $fwp->is_filtered = $prevFiltered;
+            $fwp->is_modified = $prevModified;
+        }
 
         $posts = $query instanceof WP_Query
             ? array_values(array_filter(

@@ -674,14 +674,19 @@ class Endpoint
         foreach ($request->filters as $name => $value) {
             $definition = $request->filterDefinitions[$name] ?? null;
             $formatted = $definition ? $definition->formatValue($value) : (is_array($value) ? implode(',', $value) : (string) $value);
-            $pairs[] = '`'.$name.'='.self::escape($formatted).'`';
+            $pairs[] = '`'.self::codeSpan($name.'='.$formatted).'`';
         }
 
         if ($request->sort !== '') {
-            $pairs[] = '`sort='.self::escape($request->sort).'`';
+            $pairs[] = '`'.self::codeSpan('sort='.$request->sort).'`';
         }
 
         return $pairs !== [] ? 'Filters: '.implode(', ', $pairs).'.' : '';
+    }
+
+    protected static function codeSpan(string $value): string
+    {
+        return str_replace('`', '', Format::text($value));
     }
 
     protected function refineSection(Request $request, Response $response, Provider $provider, bool $includePagination): string

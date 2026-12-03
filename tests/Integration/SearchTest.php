@@ -320,6 +320,8 @@ class SearchTest extends WP_UnitTestCase
         ]);
         $this->assertSame(200, $response['status']);
         $this->assertSame([$cheap, $expensive], wp_list_pluck($response['posts'], 'ID'));
+        $this->assertStringContainsString('`sort=price_asc`', $response['body']);
+        $this->assertStringNotContainsString('price\_asc', $response['body']);
 
         $desc = (new Search)->handle([
             'product_cat' => 'car-lifts',
