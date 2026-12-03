@@ -229,6 +229,39 @@ class SearchTest extends WP_UnitTestCase
         $this->assertSame([], $wp->query_vars, 'Parsed as a missing page it would 404 with no-cache headers.');
     }
 
+    /**
+     * On generogrowth.com, before this endpoint, WordPress answered
+     * `/.well-known/search?q=seo` with a 301 to `/search-data-autumn-2026/`:
+     * a 404, which redirect_canonical() resolves by guessing a post from the
+     * path's last segment.
+     */
+    public function test_a_post_named_like_the_path_is_guessed_without_the_endpoint(): void
+    {
+        $post = self::factory()->post->create(['post_name' => 'search-data-autumn-2026']);
+        add_filter('gds/llms/search_enabled', '__return_false');
+        $url = home_url('/.well-known/search?q=seo');
+
+        $this->go_to($url);
+
+        $this->assertTrue(is_404());
+        $this->assertSame(get_permalink($post).'?q=seo', redirect_canonical($url, false));
+    }
+
+    /**
+     * The endpoint answers last on template_redirect, but the request is
+     * no 404 by then, and canonical redirect is off for it: nothing guesses.
+     */
+    public function test_a_post_named_like_the_path_does_not_capture_the_endpoint(): void
+    {
+        self::factory()->post->create(['post_name' => 'search-data-autumn-2026']);
+        $url = home_url('/.well-known/search?q=seo');
+
+        $this->go_to($url);
+
+        $this->assertFalse(is_404());
+        $this->assertNull(redirect_canonical($url, false));
+    }
+
     public function test_it_can_be_turned_off(): void
     {
         $post = self::factory()->post->create_and_get(['post_title' => 'Pump', 'post_content' => '<p>Body</p>']);
