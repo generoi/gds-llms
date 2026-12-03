@@ -138,6 +138,7 @@ class Converter
         do_action('gds/llms/markdown_dom', $main);
 
         Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], [data-llms-ignore]:not([data-llms-ignore="false" i]), form[role="search"]');
+        $this->replaceAriaHeadings($main);
         $this->joinHeadingLines($main);
         $this->labelTabPanels($main);
         $this->unwrapTableHeaderButtons($main);
@@ -156,6 +157,43 @@ class Converter
         $this->keepCellLineBreaks($main);
 
         return $this->doc->saveHtml($main);
+    }
+
+    /**
+     * An element made a heading by ARIA (`role="heading"`) carries the same
+     * semantics for screen readers as `<h1>`–`<h6>`, with `aria-level`
+     * defaulting to 2 per WAI-ARIA and clamped to markdown's 1–6 range.
+     */
+    protected function replaceAriaHeadings(Element $main): void
+    {
+        foreach ($main->querySelectorAll('[role="heading"]') as $element) {
+            if (! $element->parentNode) {
+                continue;
+            }
+
+            $level = filter_var(trim((string) $element->getAttribute('aria-level')), FILTER_VALIDATE_INT);
+
+            if ($level === false) {
+                if ($element->matches('h1, h2, h3, h4, h5, h6')) {
+                    continue;
+                }
+                $level = 2;
+            } else {
+                $level = min(6, max(1, $level));
+            }
+
+            $tag = 'h'.$level;
+            if ($element->localName === $tag) {
+                continue;
+            }
+
+            $heading = $this->doc->createElement($tag);
+            if ($element->hasAttribute('id')) {
+                $heading->setAttribute('id', (string) $element->getAttribute('id'));
+            }
+            $heading->append(...iterator_to_array($element->childNodes));
+            $element->replaceWith($heading);
+        }
     }
 
     /**
