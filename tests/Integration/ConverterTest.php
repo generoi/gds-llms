@@ -540,6 +540,46 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString("First\nSecond", $markdown);
     }
 
+    public function test_aria_headings_become_markdown_headings(): void
+    {
+        $markdown = $this->convert(
+            '<div role="heading" aria-level="3">Grilled pork fillet</div>'
+            .'<custom-heading size="l" role="heading" aria-level="3">Promo title</custom-heading>'
+            .'<div role="heading">Default level</div>'
+            .'<div role="heading" aria-level="large">Invalid level</div>'
+            .'<div role="heading" aria-level="0">Zero level</div>'
+            .'<div role="heading" aria-level="-2">Negative level</div>'
+            .'<div role="heading" aria-level="7">Clamped high</div>'
+            .'<h4 role="heading">Native h4</h4>'
+            .'<h4 role="heading" aria-level="0">Native invalid level</h4>'
+            .'<h4 role="heading" aria-level="2">Overridden</h4>'
+            .'<div role="heading" aria-level="2"><span role="heading" aria-level="4">Nested heading</span></div>'
+            .'<a href="/recipe/x/"><div role="heading" aria-level="3">Linked dish</div></a>'
+            .'<div role="heading" aria-level="3">Line<br>break</div>'
+            .'<div id="vid-title" role="heading" aria-level="2">Keynote</div>'
+            .'<video aria-labelledby="vid-title" src="/app/uploads/keynote.mp4"></video>'
+        );
+
+        $this->assertStringContainsString("### Grilled pork fillet\n", $markdown);
+        $this->assertStringContainsString("### Promo title\n", $markdown);
+        $this->assertStringContainsString("## Default level\n", $markdown);
+        $this->assertStringContainsString("## Invalid level\n", $markdown);
+        $this->assertStringContainsString("## Zero level\n", $markdown);
+        $this->assertStringContainsString("## Negative level\n", $markdown);
+        $this->assertStringContainsString("###### Clamped high\n", $markdown);
+        $this->assertStringContainsString("#### Native h4\n", $markdown);
+        $this->assertStringContainsString("#### Native invalid level\n", $markdown);
+        $this->assertStringContainsString("## Overridden\n", $markdown);
+        $this->assertStringContainsString("## Nested heading\n", $markdown);
+        $this->assertStringContainsString("### [Linked dish](https://example.com/recipe/x/)\n", $markdown);
+        $this->assertStringContainsString("### Line break\n", $markdown);
+        $this->assertStringContainsString("## Keynote\n", $markdown);
+        $this->assertStringContainsString('[Video: Keynote](https://example.com/app/uploads/keynote.mp4)', $markdown);
+
+        $pageWithAriaH1 = $this->convert('<p>News</p><div role="heading" aria-level="1">Page title</div>');
+        $this->assertSame("News\n\n# Page title\n", $pageWithAriaH1);
+    }
+
     public function test_tables_are_converted(): void
     {
         $markdown = $this->convert('<table><thead><tr><th>Size</th><th>Price</th></tr></thead><tbody><tr><td>S</td><td>10</td></tr></tbody></table>');
