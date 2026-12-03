@@ -63,9 +63,9 @@ class Endpoint
         $this->requested = $this->rewriteRequestUri();
 
         if ($this->requested) {
-            // On a site without trailing slashes `/about/md` is rewritten to
-            // `/about`; canonical redirect must not bounce it to the HTML page.
-            add_filter('redirect_canonical', '__return_false');
+            // Last, so a plugin filter registered later (e.g. Polylang's static
+            // front-page redirect) cannot overwrite this with an HTML URL.
+            add_filter('redirect_canonical', [$this, 'filterCanonicalRedirect'], PHP_INT_MAX, 2);
             Blocks::register();
             add_action('wp_loaded', [$this->listings, 'register']);
             // Last, so every gate on template_redirect has had its say.
@@ -150,6 +150,82 @@ class Endpoint
         $_SERVER['REQUEST_URI'] = $htmlPath.substr($uri, strlen($path));
 
         return true;
+    }
+
+    /**
+     * Keep canonical redirects within markdown space instead of bouncing to
+     * HTML, while letting real redirects (e.g. a non-publicly-queryable post
+     * type resolving to the home page, or an old permalink) reach their
+     * target's markdown URL.
+     *
+     * Cancels the redirect when WordPress is guessing a 404, or when the target
+     * points to the same page apart from a trailing slash or query string (e.g.
+     * `/about/md` rewritten to `/about` on a trailing-slash site, or Polylang's
+     * static front-page redirect on `/md/?x=1`).
+     */
+    public function filterCanonicalRedirect(string|false|null $redirectUrl, string $requestedUrl = ''): string|false
+    {
+        if (! is_string($redirectUrl) || $redirectUrl === '' || is_404()) {
+            return false;
+        }
+
+        if (self::isSameCanonicalTarget($redirectUrl, $requestedUrl)) {
+            return false;
+        }
+
+        $markdownUrl = self::markdownRedirectUrl($redirectUrl);
+
+        return $markdownUrl !== '' ? $markdownUrl : false;
+    }
+
+    protected static function isSameCanonicalTarget(string $redirectUrl, string $requestedUrl): bool
+    {
+        if ($requestedUrl === '') {
+            return false;
+        }
+
+        $target = parse_url($redirectUrl);
+        $requested = parse_url($requestedUrl);
+
+        if (! is_array($target) || ! is_array($requested)) {
+            return false;
+        }
+
+        if (
+            strtolower((string) ($target['scheme'] ?? '')) !== strtolower((string) ($requested['scheme'] ?? ''))
+            || strtolower((string) ($target['host'] ?? '')) !== strtolower((string) ($requested['host'] ?? ''))
+            || ($target['port'] ?? null) !== ($requested['port'] ?? null)
+        ) {
+            return false;
+        }
+
+        $targetPath = (string) ($target['path'] ?? '/');
+        $requestedPath = (string) ($requested['path'] ?? '/');
+
+        // WordPress calls redirect_canonical($redirect_url, false) a second
+        // time to guard against chained redirects; on that call $requestedUrl
+        // is already the markdown URL we returned. Normalize both sides so a
+        // filter returning the same markdown URL also cancels cleanly.
+        $targetHtmlPath = self::htmlPath($targetPath) ?? $targetPath;
+        $requestedHtmlPath = self::htmlPath($requestedPath) ?? $requestedPath;
+
+        return (rtrim($targetHtmlPath, '/') ?: '/') === (rtrim($requestedHtmlPath, '/') ?: '/');
+    }
+
+    protected static function markdownRedirectUrl(string $redirectUrl): string
+    {
+        $split = strcspn($redirectUrl, '?#');
+        $base = substr($redirectUrl, 0, $split);
+        $tail = substr($redirectUrl, $split);
+
+        $path = (string) parse_url($base, PHP_URL_PATH);
+        if (self::htmlPath($path) !== null) {
+            return $redirectUrl;
+        }
+
+        $markdownUrl = self::url($base);
+
+        return $markdownUrl !== '' ? $markdownUrl.$tail : '';
     }
 
     public function printAlternateLink(): void
