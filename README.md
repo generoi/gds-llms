@@ -13,7 +13,7 @@ Serves `/llms.txt`, a markdown version of every page and a site search for langu
 Either way a markdown listing of up to 100 results comes whole. An archive's main query (blog, category, shop), which pages by path (`/page/2/`), otherwise keeps the HTML page size, and does from page 2 on: each HTML page advertises its markdown at that path plus `md/`, so page N is the same results either way. Listings that page by query string -- FacetWP listings, and Query Loop blocks that have a pager -- come in pages of up to 100 (a Query Loop without a pager is a fixed selection and keeps its size).
 - **`page`**: the whole page rendered as a visitor sees it, its `<main>` converted. Costs what the page costs, and includes template content and archives.
 
-Either way the markdown is answered after every `template_redirect` hook, so a login wall that redirects there stops it as it stops the page. Conversion follows screen-reader semantics: `aria-hidden` content and `alt=""` images are dropped, accordion questions and tab names kept, forms described by their field labels, iframes and videos turned into links.
+Either way the markdown is answered after every `template_redirect` hook, so a login wall that redirects there stops it as it stops the page. Conversion follows screen-reader semantics: `aria-hidden` content and `alt=""` images are dropped, accordion questions and tab names kept, forms described by their field labels, iframes and videos turned into links. To omit interactive UI chrome (share buttons, print/copy controls, widgets) from markdown without hiding it from screen readers on HTML pages, add `data-llms-ignore` to any HTML element (use `data-llms-ignore="false"` to keep an element included), declare `"supports": { "llms": false }` in a block's `block.json`, or list third-party block names in `gds/llms/excluded_blocks` (excluded blocks short-circuit `pre_render_block` on markdown requests and skip their render callbacks and queries altogether).
 
 The output follows Cloudflare's [Markdown for Agents](https://developers.cloudflare.com/fundamentals/reference/markdown-for-agents/) layout: YAML frontmatter (`title`, `description`, `image`, `url`, `language`, `translations`, `breadcrumb` (from the page's schema.org BreadcrumbList), `published`, `modified`, for an article `author`, `categories`, `tags` and `paywalled` (from the page's schema.org Article, else WordPress), and for a product `images`, `price`, `currency`, `availability`, `sku`, `add_to_cart`, `max_quantity` -- only those the page has; `translations` maps each other language's hreflang to its markdown URL, from Polylang), then the content, then the page's JSON-LD in a fenced `json` block, with an `X-Markdown-Tokens` estimate header. `gds/llms/markdown_json_ld` turns that block off or trims it further. In `content` mode the metadata and schema come from Yoast where it is active.
 
@@ -53,6 +53,7 @@ Web servers that deny dot-paths need `/.well-known/` let through to WordPress; W
 | `gds/llms/markdown_mode` | `content` | `page` for sites whose templates draw content from post meta, or gate content behind a login form in the template. |
 | `gds/llms/markdown_content` | the rendered post content | In `content` mode, add what the template renders outside the content, such as a recipe's ingredients. The WooCommerce integration appends a product's visible attributes here; `remove_filter('gds/llms/markdown_content', [GeneroWP\Llms\Integrations\WooCommerce::class, 'productDetails'])` drops them. |
 | `gds/llms/markdown_dom` (action) | -- | The page's main content as a `Dom\Element`, before conversion: remove markup hidden by CSS alone, or turn a custom element into the element it stands for. The Gravity Forms, WooCommerce and genero-cmp integrations use it. |
+| `gds/llms/excluded_blocks` | `[]` | Block names (e.g. `['gds/share']`) skipped before rendering on markdown requests (`pre_render_block` returns `""`), leaving HTML pages untouched. Use for third-party or shared blocks whose `block.json` cannot declare `"supports": { "llms": false }`. |
 | `gds/llms/frontmatter` | the page's fields | Add, change or drop frontmatter fields. Gets the page as a `Dom\HTMLDocument` and its URL. |
 | `gds/llms/json_ld_dropped_types` | `WebSite`, `SearchAction`, `ImageObject`, `WebPage`, `BreadcrumbList` | The schema.org types left out of a page's JSON-LD. Return `[]` to keep them all. |
 | `gds/llms/json_ld_nodes` | one block's nodes, after the trim above | Return the nodes to keep, e.g. drop `Recipe` nodes by `@type` where the markdown already has the recipe. |
@@ -110,6 +111,9 @@ add_filter('gds/llms/markdown_mode', fn () => 'page');
 // Or, staying in content mode: intranet pages are gated by their template.
 add_filter('gds/llms/markdown_available', fn (bool $available, mixed $object) => $available
     && ! ($object instanceof WP_Post && get_page_template_slug($object) === 'template-intra.php'), 10, 2);
+
+// Exclude third-party or UI-chrome blocks from markdown without touching HTML pages.
+add_filter('gds/llms/excluded_blocks', fn (array $blocks) => [...$blocks, 'gds/share']);
 
 // Add a custom brand taxonomy filter to /.well-known/search.
 add_filter('gds/llms/search_filters', function (array $filters): array {

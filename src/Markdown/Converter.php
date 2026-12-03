@@ -137,7 +137,7 @@ class Converter
          */
         do_action('gds/llms/markdown_dom', $main);
 
-        Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"]');
+        Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], [data-llms-ignore]:not([data-llms-ignore="false" i]), form[role="search"]');
         $this->joinHeadingLines($main);
         $this->labelTabPanels($main);
         $this->unwrapTableHeaderButtons($main);
