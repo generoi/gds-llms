@@ -137,10 +137,11 @@ class Converter
          */
         do_action('gds/llms/markdown_dom', $main);
 
-        Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"]');
+        Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"], [slot="icon-prev"], [slot="icon-next"]');
         $this->joinHeadingLines($main);
         $this->labelTabPanels($main);
         $this->replaceDisclosureButtons($main);
+        $this->unwrapHeaderButtons($main);
         Html::remove($main, 'button');
         $this->describeForms($main);
         Html::remove($main, 'input, select, textarea');
@@ -149,6 +150,7 @@ class Converter
         $this->cleanImages($main);
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
+        $this->removeEmptyTableRows($main);
         $this->trimLineStarts($main);
         $this->keepCellLineBreaks($main);
 
@@ -271,6 +273,25 @@ class Converter
             }
 
             $button->replaceWith($button->closest('h1, h2, h3, h4, h5, h6') ? $label : $this->paragraph($this->strong($label)));
+        }
+    }
+
+    /**
+     * A sortable table header puts the column's name inside a button; dropping
+     * every button leaves the header row blank. When the button is the cell's
+     * only content, unwrap it so the column keeps its name.
+     */
+    protected function unwrapHeaderButtons(Element $main): void
+    {
+        foreach ($main->querySelectorAll('th') as $cell) {
+            if ($cell->querySelector('input, select, textarea')) {
+                continue;
+            }
+
+            $buttons = $cell->querySelectorAll('button');
+            if ($buttons->length === 1 && Format::text($cell->textContent) === Format::text($buttons[0]->textContent)) {
+                Html::unwrap($buttons[0]);
+            }
         }
     }
 
@@ -471,6 +492,25 @@ class Converter
         foreach ($main->querySelectorAll('ul, ol') as $list) {
             if (! $list->firstElementChild) {
                 $list->remove();
+            }
+        }
+    }
+
+    /**
+     * A table row left with nothing to announce -- a filter row whose controls
+     * were removed above -- becomes a blank `|  |  |` row in markdown.
+     */
+    protected function removeEmptyTableRows(Element $main): void
+    {
+        foreach ($main->querySelectorAll('tr') as $row) {
+            if ($row->parentNode && Format::text($row->textContent) === '' && ! $row->querySelector('img')) {
+                $row->remove();
+            }
+        }
+
+        foreach ($main->querySelectorAll('table') as $table) {
+            if ($table->parentNode && ! $table->querySelector('tr')) {
+                $table->remove();
             }
         }
     }

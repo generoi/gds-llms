@@ -296,6 +296,25 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringNotContainsString('Share', $markdown);
     }
 
+    /**
+     * A carousel web component takes its arrow icons as light DOM slot
+     * children and moves them into buttons in the shadow tree.
+     */
+    public function test_carousel_arrow_icon_slots_are_dropped(): void
+    {
+        $markdown = $this->convert(
+            '<gds-carousel aria-label="Carousel">'
+            .'<div>Slide one</div>'
+            .'<span slot="icon-prev"><svg></svg><span class="sr-only">Previous slide</span></span>'
+            .'<span slot="icon-next"><svg></svg><span class="sr-only">Next slide</span></span>'
+            .'</gds-carousel>'
+        );
+
+        $this->assertStringContainsString('Slide one', $markdown);
+        $this->assertStringNotContainsString('Previous slide', $markdown);
+        $this->assertStringNotContainsString('Next slide', $markdown);
+    }
+
     public function test_tab_panels_are_named_after_their_tabs(): void
     {
         $markdown = $this->convert(
@@ -485,6 +504,29 @@ class ConverterTest extends WP_UnitTestCase
 
         $this->assertStringContainsString('| kPa<br>bar | 0 … 10<br>0 … 0.1 |', $markdown);
         $this->assertStringContainsString('| kPa<br>mbar |', $this->convert('<table><tr><th>Unit</th></tr><tr><td><p>kPa</p><p>mbar</p></td></tr></table>'));
+    }
+
+    public function test_sortable_table_headers_keep_their_names_and_empty_filter_rows_are_dropped(): void
+    {
+        $markdown = $this->convert(
+            '<table><thead>'
+            .'<tr>'
+            .'<th aria-sort="none"><button type="button">ID <span aria-hidden="true"></span></button></th>'
+            .'<th aria-sort="none"><button type="button">kVA <span aria-hidden="true"></span></button></th>'
+            .'<th>Price <button type="button">Sort</button></th>'
+            .'</tr>'
+            .'<tr><td><input type="text" aria-label="Filter by ID"></td><td></td><td></td></tr>'
+            .'</thead><tbody>'
+            .'<tr><td><a href="/products/x/">X-1</a></td><td>250</td><td>100</td></tr>'
+            .'</tbody></table>'
+        );
+
+        $this->assertStringContainsString(implode("\n", [
+            '| ID | kVA | Price |',
+            '|---|---|---|',
+            '| [X-1](https://example.com/products/x/) | 250 | 100 |',
+        ]), $markdown);
+        $this->assertStringNotContainsString('Sort', $markdown);
     }
 
     public function test_soft_hyphens_are_dropped(): void
