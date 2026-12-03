@@ -400,6 +400,34 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Embedded: Company video](https://www.youtube.com/embed/abc)', $markdown);
     }
 
+    public function test_videos_become_links(): void
+    {
+        $markdown = $this->convert(
+            '<figure class="wp-block-video"><video controls poster="https://example.com/app/uploads/intro.png" src="https://example.com/app/uploads/intro.mp4"></video></figure>'
+            .'<figure class="wp-block-video"><video loading="lazy" controls data-src="/app/uploads/later.mp4"></video><figcaption>Interview</figcaption></figure>'
+            .'<video aria-label="Product demo" src="/app/uploads/demo.mp4"></video>'
+            .'<video title="Office tour"><source src="/app/uploads/tour.mp4" type="video/mp4"><source src="/app/uploads/tour.webm" type="video/webm"></video>'
+            .'<h2 id="v-heading">Keynote</h2><video aria-labelledby="v-heading"><source data-src="/app/uploads/keynote%202026.mp4"></video>'
+            .'<video src="https://example.com/app/uploads/my%20clip.mp4?v=2#t=10"></video>'
+            .'<video src="https://example.com/stream/?id=1"></video>'
+            .'<video controls><p>Fallback text</p></video>'
+            .'<video src="blob:https://example.com/abc"></video>'
+            .'<video aria-hidden="true" autoplay muted loop src="/app/uploads/bg.mp4"></video>'
+        );
+
+        $this->assertStringContainsString('[Video: intro.mp4](https://example.com/app/uploads/intro.mp4)', $markdown);
+        $this->assertStringContainsString("[Video: later.mp4](https://example.com/app/uploads/later.mp4)\n\n*Interview*", $markdown);
+        $this->assertStringContainsString('[Video: Product demo](https://example.com/app/uploads/demo.mp4)', $markdown);
+        $this->assertStringContainsString('[Video: Office tour](https://example.com/app/uploads/tour.mp4)', $markdown);
+        $this->assertStringContainsString('[Video: Keynote](https://example.com/app/uploads/keynote%202026.mp4)', $markdown);
+        $this->assertStringContainsString('[Video: my clip.mp4](https://example.com/app/uploads/my%20clip.mp4?v=2#t=10)', $markdown);
+        $this->assertStringContainsString('[Video](https://example.com/stream/?id=1)', $markdown);
+        $this->assertStringNotContainsString('tour.webm', $markdown);
+        $this->assertStringNotContainsString('Fallback text', $markdown);
+        $this->assertStringNotContainsString('blob:', $markdown);
+        $this->assertStringNotContainsString('bg.mp4', $markdown);
+    }
+
     public function test_decorative_and_unnamed_images_are_dropped(): void
     {
         $markdown = $this->convert(
