@@ -46,7 +46,8 @@ class Format
      */
     public static function text(mixed $value): string
     {
-        $value = wp_strip_all_tags((string) $value);
+        $value = self::replace('/<br\b[^>]*>/i', ' ', (string) $value);
+        $value = wp_strip_all_tags($value);
         $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         // A soft hyphen is a hyphenation hint, not a character of the word.
         $value = str_replace("\u{00AD}", '', $value);

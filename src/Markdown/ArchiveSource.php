@@ -102,11 +102,11 @@ class ArchiveSource implements Source
         $object = get_queried_object();
 
         if ($object instanceof WP_Post) {
-            return [get_the_title($object), Post::with($object, fn () => (string) apply_filters('the_content', $object->post_content))];
+            return [Format::text(get_the_title($object)), Post::with($object, fn () => (string) apply_filters('the_content', $object->post_content))];
         }
 
         return is_home()
-            ? [get_bloginfo('name'), '']
+            ? [Format::text(get_bloginfo('name')), '']
             : [$this->archiveTitle(), (string) get_the_archive_description()];
     }
 
@@ -164,7 +164,7 @@ class ArchiveSource implements Source
      */
     public static function item(WP_Post $post, string $markdownUrl = '', ?string $description = null): string
     {
-        $item = sprintf('<a href="%s">%s</a>', esc_url((string) get_permalink($post)), esc_html(get_the_title($post)));
+        $item = sprintf('<a href="%s">%s</a>', esc_url((string) get_permalink($post)), esc_html(Format::text(get_the_title($post))));
 
         if ($markdownUrl !== '') {
             $item .= sprintf(' (<a href="%s">markdown</a>)', esc_url($markdownUrl));

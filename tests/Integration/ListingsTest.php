@@ -243,6 +243,25 @@ class ListingsTest extends WP_UnitTestCase
         }
     }
 
+    public function test_line_breaks_in_post_titles_become_spaces_in_archive_listings(): void
+    {
+        // Editors/admins have unfiltered_html so <br> is preserved in post_title.
+        wp_set_current_user(self::factory()->user->create(['role' => 'administrator']));
+        $post = self::factory()->post->create([
+            'post_title' => 'Lively Discussion at Our<br>Construction Law Event',
+            'post_category' => [$this->category],
+        ]);
+        wp_set_current_user(0);
+
+        $this->assertSame('Lively Discussion at Our<br>Construction Law Event', get_post_field('post_title', $post));
+
+        $this->go_to(get_category_link($this->category));
+        $markdown = $this->markdown();
+
+        $this->assertStringContainsString('- [Lively Discussion at Our Construction Law Event]('.get_permalink($post).')', $markdown);
+        $this->assertStringNotContainsString('<br>', $markdown);
+    }
+
     public function test_listing_items_are_filterable(): void
     {
         $post = self::factory()->post->create(['post_title' => 'Pumps arrive', 'post_date' => '2026-10-01 10:00:00', 'post_category' => [$this->category]]);
