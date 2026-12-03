@@ -46,6 +46,10 @@ class Plugin
         (new Markdown\Endpoint)->register();
         (new Robots)->register();
         (new Search\Endpoint)->register();
+
+        if (defined('WP_CLI') && WP_CLI) {
+            Cli::register();
+        }
     }
 
     /**

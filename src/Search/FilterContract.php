@@ -24,6 +24,13 @@ interface FilterContract
     public function label(): string;
 
     /**
+     * Post types this filter applies to, or [] for all searchable types.
+     *
+     * @return string[]
+     */
+    public function postTypes(): array;
+
+    /**
      * Validate and normalize a raw value.
      *
      * Return null when the input is empty; throw InvalidArgumentException when invalid.

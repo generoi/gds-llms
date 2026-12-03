@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\CacheControl;
+use GeneroWP\Llms\Cli;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\ContentSource;
@@ -15,6 +16,7 @@ use GeneroWP\Llms\Search\QueryFilter;
 use GeneroWP\Llms\Search\Request;
 use GeneroWP\Llms\Search\Response;
 use GeneroWP\Llms\Search\Result;
+use GeneroWP\Llms\Search\RouterProvider;
 use GeneroWP\Llms\Search\WooCommerceProvider;
 use GeneroWP\Llms\Search\WordPressProvider;
 use WP;
@@ -78,6 +80,7 @@ class SearchTest extends WP_UnitTestCase
         $this->assertSame('text/markdown; charset=utf-8', $response['headers']['Content-Type']);
         $this->assertSame('text/plain, application/json', $response['headers']['Accept-Query']);
         $this->assertSame('noindex', $response['headers']['X-Robots-Tag']);
+        $this->assertGreaterThan(0, (int) $response['headers']['X-Markdown-Tokens']);
         $this->assertStringStartsWith("# Search results for: \"pumps\"\n\n", $response['body']);
     }
 
@@ -419,6 +422,11 @@ class SearchTest extends WP_UnitTestCase
                 public function label(): string
                 {
                     return 'Region';
+                }
+
+                public function postTypes(): array
+                {
+                    return [];
                 }
 
                 public function parse(mixed $raw): mixed
@@ -853,5 +861,75 @@ class SearchTest extends WP_UnitTestCase
             wp_set_current_user(0);
             wp_using_ext_object_cache($wasExternal);
         }
+    }
+
+    public function test_filter_post_type_scoping_contradiction_check_and_taxonomy_term_hints(): void
+    {
+        $this->registerProductSchema();
+        $cat = wp_insert_term('Pillar Lifts', 'product_cat', ['slug' => 'pillar-lifts']);
+        $catId = is_array($cat) ? (int) $cat['term_id'] : 0;
+        $product = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Lift 4T']);
+        wp_set_object_terms($product, [$catId], 'product_cat');
+
+        // Empty query usage doc shows post-type scope labels and non-empty taxonomy term hints.
+        $usage = (new Search)->handle([]);
+        $this->assertSame(400, $usage['status']);
+        $this->assertGreaterThan(0, (int) $usage['headers']['X-Markdown-Tokens']);
+        $this->assertStringContainsString('`product_cat`:', $usage['body']);
+        $this->assertStringContainsString('e.g. `pillar-lifts`', $usage['body']);
+        $this->assertStringContainsString('— `product`', $usage['body']);
+
+        // Contradictory type + product-only filter returns a clear 400 instead of silent mismatch.
+        $conflict = (new Search)->handle(['type' => 'post', 'min_price' => '100']);
+        $this->assertSame(400, $conflict['status']);
+        $this->assertStringContainsString('`min_price` only applies to content type `product`.', $conflict['body']);
+    }
+
+    public function test_router_provider_dispatches_by_type_and_inferred_filter_scope(): void
+    {
+        $this->registerProductSchema();
+        $post = self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Hydraulic guide']);
+        $product = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Hydraulic Lift']);
+        update_post_meta($product, '_sku', 'HYD-900');
+
+        $router = new RouterProvider(
+            default: new WordPressProvider,
+            byType: ['product' => new WooCommerceProvider(useRelevanssi: false)],
+        );
+
+        // Explicit `type=product` routes to WooCommerceProvider (matching exact SKU on `q`).
+        $byType = (new Search)->handle(['q' => 'HYD-900', 'type' => 'product'], $router);
+        $this->assertSame([$product], wp_list_pluck($byType['posts'], 'ID'));
+
+        // A product-scoped filter (`sku`) also routes to WooCommerceProvider without explicit `type`.
+        $inferred = (new Search)->handle(['sku' => 'HYD-900'], $router);
+        $this->assertSame([$product], wp_list_pluck($inferred['posts'], 'ID'));
+
+        // General search without product scope uses the default provider and finds the post.
+        $general = (new Search)->handle(['q' => 'Hydraulic guide'], $router);
+        $this->assertSame([$post], wp_list_pluck($general['posts'], 'ID'));
+    }
+
+    public function test_cli_diagnostics_and_param_parsing(): void
+    {
+        $info = Cli::infoText();
+        $this->assertStringContainsString('Enabled: yes', $info);
+        $this->assertStringContainsString('Provider: '.WordPressProvider::class, $info);
+        $this->assertStringContainsString('Filters:', $info);
+
+        $params = Cli::parseParams(['autonostin'], [
+            'filter' => 'type=product,in_stock=true',
+            'sort' => 'price_asc',
+            'page' => '2',
+            'lang' => 'fi',
+        ]);
+        $this->assertSame([
+            'q' => 'autonostin',
+            'type' => 'product',
+            'in_stock' => 'true',
+            'sort' => 'price_asc',
+            'page' => '2',
+            'lang' => 'fi',
+        ], $params);
     }
 }

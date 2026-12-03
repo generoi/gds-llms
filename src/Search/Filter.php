@@ -35,8 +35,14 @@ class Filter implements QueryFilter
     public const MAX_ITEMS = 20;
 
     /**
+     * Maximum example term slugs shown in the 400 usage doc for taxonomy filters.
+     */
+    public const MAX_TERM_HINTS = 8;
+
+    /**
      * @param  string[]  $values  Allowed values for enum filters, or example values.
      * @param  (Closure(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes  Post types this filter applies to ([] = all).
      */
     public function __construct(
         public readonly string $name,
@@ -46,6 +52,8 @@ class Filter implements QueryFilter
         public readonly array $values = [],
         public readonly string $description = '',
         protected readonly ?Closure $apply = null,
+        public readonly array $postTypes = [],
+        public readonly ?string $taxonomy = null,
     ) {}
 
     public function name(): string
@@ -59,8 +67,17 @@ class Filter implements QueryFilter
     }
 
     /**
+     * @return string[]
+     */
+    public function postTypes(): array
+    {
+        return $this->postTypes;
+    }
+
+    /**
      * @param  string[]  $values
      * @param  (callable(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes
      */
     public static function enum(
         string $name,
@@ -69,6 +86,7 @@ class Filter implements QueryFilter
         bool $multiple = false,
         string $description = '',
         ?callable $apply = null,
+        array $postTypes = [],
     ): self {
         return new self(
             name: $name,
@@ -78,11 +96,17 @@ class Filter implements QueryFilter
             values: array_values($values),
             description: $description,
             apply: $apply ? Closure::fromCallable($apply) : null,
+            postTypes: array_values($postTypes),
         );
     }
 
     /**
      * A taxonomy filter matched by term slug(s).
+     *
+     * Automatically derives its post-type scope from the registered taxonomy's
+     * `object_type` unless $postTypes is passed explicitly.
+     *
+     * @param  string[]  $postTypes
      */
     public static function taxonomy(
         string $taxonomy,
@@ -90,9 +114,13 @@ class Filter implements QueryFilter
         ?string $label = null,
         bool $multiple = true,
         string $description = '',
+        array $postTypes = [],
     ): self {
         $object = get_taxonomy($taxonomy);
         $resolvedLabel = $label ?? ($object ? (string) $object->labels->name : $taxonomy);
+        $resolvedTypes = $postTypes !== []
+            ? array_values($postTypes)
+            : ($object ? array_values(array_filter((array) $object->object_type, 'is_string')) : []);
 
         return new self(
             name: $param ?? $taxonomy,
@@ -112,17 +140,21 @@ class Filter implements QueryFilter
 
                 return $args;
             },
+            postTypes: $resolvedTypes,
+            taxonomy: $taxonomy,
         );
     }
 
     /**
      * @param  (callable(array<string, mixed>, float, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes
      */
     public static function number(
         string $name,
         string $label,
         string $description = '',
         ?callable $apply = null,
+        array $postTypes = [],
     ): self {
         return new self(
             name: $name,
@@ -130,17 +162,20 @@ class Filter implements QueryFilter
             type: self::TYPE_NUMBER,
             description: $description,
             apply: $apply ? Closure::fromCallable($apply) : null,
+            postTypes: array_values($postTypes),
         );
     }
 
     /**
      * @param  (callable(array<string, mixed>, bool, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes
      */
     public static function boolean(
         string $name,
         string $label,
         string $description = '',
         ?callable $apply = null,
+        array $postTypes = [],
     ): self {
         return new self(
             name: $name,
@@ -148,17 +183,20 @@ class Filter implements QueryFilter
             type: self::TYPE_BOOLEAN,
             description: $description,
             apply: $apply ? Closure::fromCallable($apply) : null,
+            postTypes: array_values($postTypes),
         );
     }
 
     /**
      * @param  (callable(array<string, mixed>, string, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes
      */
     public static function date(
         string $name,
         string $label,
         string $description = '',
         ?callable $apply = null,
+        array $postTypes = [],
     ): self {
         return new self(
             name: $name,
@@ -166,6 +204,7 @@ class Filter implements QueryFilter
             type: self::TYPE_DATE,
             description: $description ?: 'YYYY-MM-DD',
             apply: $apply ? Closure::fromCallable($apply) : null,
+            postTypes: array_values($postTypes),
         );
     }
 
@@ -173,12 +212,14 @@ class Filter implements QueryFilter
      * A `min,max` numeric or date range filter (e.g. for FacetWP sliders).
      *
      * @param  (callable(array<string, mixed>, array{0: string, 1: string}, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes
      */
     public static function range(
         string $name,
         string $label,
         string $description = '',
         ?callable $apply = null,
+        array $postTypes = [],
     ): self {
         return new self(
             name: $name,
@@ -186,11 +227,13 @@ class Filter implements QueryFilter
             type: self::TYPE_RANGE,
             description: $description ?: 'min,max',
             apply: $apply ? Closure::fromCallable($apply) : null,
+            postTypes: array_values($postTypes),
         );
     }
 
     /**
      * @param  (callable(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
+     * @param  string[]  $postTypes
      */
     public static function string(
         string $name,
@@ -198,6 +241,7 @@ class Filter implements QueryFilter
         bool $multiple = false,
         string $description = '',
         ?callable $apply = null,
+        array $postTypes = [],
     ): self {
         return new self(
             name: $name,
@@ -206,11 +250,14 @@ class Filter implements QueryFilter
             multiple: $multiple,
             description: $description,
             apply: $apply ? Closure::fromCallable($apply) : null,
+            postTypes: array_values($postTypes),
         );
     }
 
     /**
      * A post-meta comparison filter.
+     *
+     * @param  string[]  $postTypes
      */
     public static function meta(
         string $metaKey,
@@ -220,6 +267,7 @@ class Filter implements QueryFilter
         string $metaType = 'CHAR',
         string $valueType = self::TYPE_STRING,
         string $description = '',
+        array $postTypes = [],
     ): self {
         $name = $param ?? $metaKey;
 
@@ -240,6 +288,7 @@ class Filter implements QueryFilter
 
                 return $args;
             },
+            postTypes: array_values($postTypes),
         );
     }
 
@@ -274,11 +323,24 @@ class Filter implements QueryFilter
     }
 
     /**
+     * Narrow `$args['post_type']` automatically when this filter is scoped to
+     * specific post types, then run the filter's query callback.
+     *
      * @param  array<string, mixed>  $args
      * @return array<string, mixed>
      */
     public function applyToQuery(array $args, mixed $value, Request $request): array
     {
+        if ($this->postTypes !== []) {
+            $current = array_values(array_filter((array) ($args['post_type'] ?? []), 'is_string'));
+            $narrowed = $current === []
+                ? $this->postTypes
+                : array_values(array_intersect($current, $this->postTypes));
+            if ($narrowed !== []) {
+                $args['post_type'] = $narrowed;
+            }
+        }
+
         return $this->apply ? ($this->apply)($args, $value, $request) : $args;
     }
 
@@ -294,6 +356,8 @@ class Filter implements QueryFilter
         $hints = [];
         if ($this->values !== []) {
             $hints[] = implode(', ', array_map(static fn (string $v) => '`'.$v.'`', $this->values));
+        } elseif ($this->taxonomy !== null && ($termHints = $this->taxonomyTermHints($this->taxonomy)) !== '') {
+            $hints[] = 'e.g. '.$termHints;
         } elseif ($this->type === self::TYPE_BOOLEAN) {
             $hints[] = '`true` or `false`';
         } elseif ($this->type === self::TYPE_NUMBER) {
@@ -313,7 +377,46 @@ class Filter implements QueryFilter
             $text .= ($text !== '' ? ' ' : '').'('.implode('; ', $hints).')';
         }
 
+        if ($this->postTypes !== []) {
+            $text .= ' — '.implode(', ', array_map(static fn (string $t) => '`'.$t.'`', $this->postTypes));
+        }
+
         return sprintf('- `%s`: %s', $this->name, $text);
+    }
+
+    /**
+     * Up to MAX_TERM_HINTS non-empty top-level term slugs for the 400 usage doc.
+     * Never called on normal HTML/Markdown pages or 200 search responses.
+     */
+    protected function taxonomyTermHints(string $taxonomy): string
+    {
+        if (! taxonomy_exists($taxonomy)) {
+            return '';
+        }
+
+        $queryArgs = [
+            'taxonomy' => $taxonomy,
+            'hide_empty' => true,
+            'number' => self::MAX_TERM_HINTS + 1,
+            'orderby' => 'count',
+            'order' => 'DESC',
+            'fields' => 'slugs',
+        ];
+
+        if (is_taxonomy_hierarchical($taxonomy)) {
+            $queryArgs['parent'] = 0;
+        }
+
+        $slugs = get_terms($queryArgs);
+        if (! is_array($slugs) || $slugs === []) {
+            return '';
+        }
+
+        $slugs = array_values(array_filter($slugs, 'is_string'));
+        $hasMore = count($slugs) > self::MAX_TERM_HINTS;
+        $shown = array_slice($slugs, 0, self::MAX_TERM_HINTS);
+
+        return implode(', ', array_map(static fn (string $s) => '`'.$s.'`', $shown)).($hasMore ? ', …' : '');
     }
 
     /**

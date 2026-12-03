@@ -384,6 +384,24 @@ class Endpoint
             }
         }
 
+        // Validate that post-type-scoped filters don't contradict an explicit `type` filter.
+        $requestedTypes = isset($parsedFilters['type']) ? (array) $parsedFilters['type'] : [];
+        if ($requestedTypes !== []) {
+            foreach ($parsedFilters as $name => $unused) {
+                if ($name === 'type') {
+                    continue;
+                }
+                $scope = $filterDefinitions[$name]->postTypes();
+                if ($scope !== [] && array_intersect($requestedTypes, $scope) === []) {
+                    throw new InvalidArgumentException(sprintf(
+                        '`%s` only applies to content type %s.',
+                        $name,
+                        implode(', ', array_map(static fn (string $t) => '`'.$t.'`', $scope)),
+                    ));
+                }
+            }
+        }
+
         /**
          * How many results a search page answers with.
          *
@@ -415,10 +433,12 @@ class Endpoint
         try {
             $request = $this->parseRequest($params, $provider);
         } catch (InvalidArgumentException $error) {
+            $body = $this->usage($provider, $error->getMessage());
+
             return [
                 'status' => 400,
-                'headers' => $headers,
-                'body' => $this->usage($provider, $error->getMessage()),
+                'headers' => $this->withTokenHeader($headers, $body),
+                'body' => $body,
                 'posts' => [],
                 'post_ids' => [],
                 'cache_tags' => [],
@@ -429,10 +449,12 @@ class Endpoint
         }
 
         if ($request->isEmpty()) {
+            $body = $this->usage($provider);
+
             return [
                 'status' => 400,
-                'headers' => $headers,
-                'body' => $this->usage($provider),
+                'headers' => $this->withTokenHeader($headers, $body),
+                'body' => $body,
                 'posts' => [],
                 'post_ids' => [],
                 'cache_tags' => [],
@@ -450,7 +472,7 @@ class Endpoint
             if (is_array($hit) && isset($hit['body']) && is_string($hit['body'])) {
                 return [
                     'status' => 200,
-                    'headers' => $headers,
+                    'headers' => $this->withTokenHeader($headers, $hit['body']),
                     'body' => $hit['body'],
                     'posts' => [],
                     'post_ids' => is_array($hit['post_ids'] ?? null) ? $hit['post_ids'] : [],
@@ -499,7 +521,7 @@ class Endpoint
 
         return [
             'status' => 200,
-            'headers' => $headers,
+            'headers' => $this->withTokenHeader($headers, $body),
             'body' => $body,
             'posts' => $searchResponse->posts(),
             'post_ids' => $postIds,
@@ -807,6 +829,17 @@ class Endpoint
         $lines = array_merge($lines, $params);
 
         return implode("\n", $lines)."\n";
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     * @return array<string, string>
+     */
+    protected function withTokenHeader(array $headers, string $body): array
+    {
+        $headers['X-Markdown-Tokens'] = (string) (int) ceil(mb_strlen($body) / 4);
+
+        return $headers;
     }
 
     /**

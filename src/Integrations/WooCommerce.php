@@ -358,7 +358,6 @@ class WooCommerce
             description: 'Filter products by SKU',
             apply: static function (array $args, mixed $value): array {
                 $sku = trim((string) $value);
-                $args = self::restrictToProducts($args);
 
                 if (function_exists('wc_get_product_id_by_sku')) {
                     $exactId = wc_get_product_id_by_sku($sku);
@@ -382,6 +381,7 @@ class WooCommerce
 
                 return $args;
             },
+            postTypes: ['product'],
         );
 
         $filters[] = Filter::number(
@@ -389,8 +389,6 @@ class WooCommerce
             label: 'Minimum price',
             description: 'Minimum product price',
             apply: static function (array $args, float $value): array {
-                $args = self::restrictToProducts($args);
-
                 if (self::canUseLookupTable($args)) {
                     return self::addLookupConstraint($args, 'min_price', $value);
                 }
@@ -406,6 +404,7 @@ class WooCommerce
 
                 return $args;
             },
+            postTypes: ['product'],
         );
 
         $filters[] = Filter::number(
@@ -413,8 +412,6 @@ class WooCommerce
             label: 'Maximum price',
             description: 'Maximum product price',
             apply: static function (array $args, float $value): array {
-                $args = self::restrictToProducts($args);
-
                 if (self::canUseLookupTable($args)) {
                     return self::addLookupConstraint($args, 'max_price', $value);
                 }
@@ -430,6 +427,7 @@ class WooCommerce
 
                 return $args;
             },
+            postTypes: ['product'],
         );
 
         $filters[] = Filter::boolean(
@@ -437,8 +435,6 @@ class WooCommerce
             label: 'In stock',
             description: 'Only products in stock',
             apply: static function (array $args, bool $value): array {
-                $args = self::restrictToProducts($args);
-
                 if (self::canUseLookupTable($args)) {
                     return self::addLookupConstraint($args, 'in_stock', $value);
                 }
@@ -453,6 +449,7 @@ class WooCommerce
 
                 return $args;
             },
+            postTypes: ['product'],
         );
 
         $filters[] = Filter::boolean(
@@ -460,8 +457,6 @@ class WooCommerce
             label: 'On sale',
             description: 'Only products currently on sale',
             apply: static function (array $args, bool $value): array {
-                $args = self::restrictToProducts($args);
-
                 if (self::canUseLookupTable($args)) {
                     return self::addLookupConstraint($args, 'on_sale', $value);
                 }
@@ -491,6 +486,7 @@ class WooCommerce
 
                 return $args;
             },
+            postTypes: ['product'],
         );
 
         if (taxonomy_exists('product_visibility')) {
@@ -499,7 +495,6 @@ class WooCommerce
                 label: 'Featured',
                 description: 'Only featured products',
                 apply: static function (array $args, bool $value): array {
-                    $args = self::restrictToProducts($args);
                     $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
                     $termIds = function_exists('wc_get_product_visibility_term_ids') ? wc_get_product_visibility_term_ids() : [];
 
@@ -520,6 +515,7 @@ class WooCommerce
 
                     return $args;
                 },
+                postTypes: ['product'],
             );
         }
 
@@ -528,8 +524,6 @@ class WooCommerce
             label: 'Minimum rating',
             description: 'Minimum average product rating (1–5)',
             apply: static function (array $args, float $value): array {
-                $args = self::restrictToProducts($args);
-
                 if (self::canUseLookupTable($args)) {
                     return self::addLookupConstraint($args, 'min_rating', $value);
                 }
@@ -545,6 +539,7 @@ class WooCommerce
 
                 return $args;
             },
+            postTypes: ['product'],
         );
 
         return $filters;
