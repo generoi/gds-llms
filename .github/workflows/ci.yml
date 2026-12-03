@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     # Bounded so a wedged wp-env start cannot hold a runner for GitHub's
     # 360-minute default.
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -49,8 +49,90 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: pnpm install --frozen-lockfile
 
+      # Authenticate against Genero's private Packagist when the org secret is
+      # available (push & internal PRs). External forks gracefully fall back to
+      # the free wordpress.org plugin set. (GitHub Actions disallows `secrets.*`
+      # in step `if:` directly, so probe via `env:` first.)
+      - name: Check Genero Packagist credentials
+        id: commercial
+        env:
+          COMPOSER_BOT_PRIVATE_KEY: ${{ secrets.COMPOSER_BOT_PRIVATE_KEY }}
+        run: |
+          if [ -n "$COMPOSER_BOT_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Commercial plugins skipped::COMPOSER_BOT_PRIVATE_KEY is not available on this run; testing against free wordpress.org plugins only."
+          fi
+
+      - name: Configure Composer auth for Genero Packagist
+        if: steps.commercial.outputs.enabled == 'true'
+        uses: generoi/github-actions/composer-auth@v2
+        with:
+          composer_bot_private_key: ${{ secrets.COMPOSER_BOT_PRIVATE_KEY }}
+
+      - name: Install commercial plugins from Genero Packagist
+        if: steps.commercial.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p .ci-plugins
+          cat > .ci-plugins/composer.json <<'JSON'
+          {
+            "repositories": [
+              {
+                "type": "composer",
+                "url": "https://generoi.github.io/packagist/",
+                "only": ["generoi/*"]
+              }
+            ],
+            "require": {
+              "generoi/gravityforms": "*",
+              "generoi/facetwp": "*",
+              "generoi/polylang-pro": "*"
+            },
+            "config": {
+              "allow-plugins": false
+            }
+          }
+          JSON
+
+          composer --working-dir=.ci-plugins install --no-interaction --prefer-dist --no-scripts
+
+      # Mount gds-llms, the free wordpress.org integration plugins, and (when
+      # available) the commercial plugins from Genero's private Packagist.
+      # Keep polylang / polylang-pro last: once active, Polylang causes
+      # subsequent `wp plugin` commands in wp-env's activation loop to exit early.
+      - name: Configure wp-env for CI
+        if: steps.commercial.outputs.enabled == 'true'
+        run: |
+          cat > .wp-env.override.json <<'JSON'
+          {
+            "plugins": [
+              ".",
+              "https://downloads.wordpress.org/plugin/wordpress-seo.latest-stable.zip",
+              "https://downloads.wordpress.org/plugin/seo-by-rank-math.latest-stable.zip",
+              "https://downloads.wordpress.org/plugin/autodescription.latest-stable.zip",
+              "https://downloads.wordpress.org/plugin/relevanssi.latest-stable.zip",
+              "https://downloads.wordpress.org/plugin/woocommerce.latest-stable.zip",
+              "./.ci-plugins/vendor/generoi/gravityforms",
+              "./.ci-plugins/vendor/generoi/facetwp",
+              "./.ci-plugins/vendor/generoi/polylang-pro"
+            ]
+          }
+          JSON
+
       - name: Start WordPress
         run: pnpm exec wp-env start
 
       - name: PHP integration tests
         run: pnpm run test:php
+
+      - name: Real-plugin integration tests
+        env:
+          COMMERCIAL: ${{ steps.commercial.outputs.enabled }}
+        run: |
+          if [ "$COMMERCIAL" = "true" ]; then
+            pnpm exec wp-env run tests-cli --env-cwd=wp-content/plugins/gds-llms bash tests/run-plugins.sh --require-free --require-commercial
+          else
+            pnpm exec wp-env run tests-cli --env-cwd=wp-content/plugins/gds-llms bash tests/run-plugins.sh --require-free
+          fi

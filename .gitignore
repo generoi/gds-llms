@@ -5,3 +5,5 @@ patches.lock.json
 .phpunit.result.cache
 /test-results/
 /playwright-report/
+/.ci-plugins/
+/.wp-env.override.json
