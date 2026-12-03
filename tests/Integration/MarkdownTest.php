@@ -143,6 +143,144 @@ class MarkdownTest extends WP_UnitTestCase
         $this->assertFalse($markdown->isAvailable());
     }
 
+    /**
+     * A URL WordPress canonically redirects -- such as a single post of a
+     * non-publicly-queryable post type that resolves to the home page --
+     * redirects to the target's markdown URL rather than answering 200 with
+     * the target's markdown at the requested URL.
+     */
+    public function test_canonical_redirect_redirects_to_the_targets_markdown_url(): void
+    {
+        $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
+
+        register_post_type('press_release', [
+            'public' => true,
+            'publicly_queryable' => false,
+            'rewrite' => ['slug' => 'press-release'],
+        ]);
+        flush_rewrite_rules();
+
+        try {
+            self::factory()->post->create([
+                'post_type' => 'press_release',
+                'post_name' => 'some-post',
+            ]);
+            $url = home_url('/press-release/some-post/');
+            $_SERVER['REQUEST_METHOD'] = 'GET';
+            $_SERVER['REQUEST_URI'] = '/press-release/some-post/md/';
+
+            $markdown = new Markdown;
+            $markdown->register();
+            $this->go_to($url);
+
+            $redirect = redirect_canonical($url, false);
+
+            $this->assertSame(home_url('/md/'), $redirect);
+            // WordPress' chained-redirect guard calls redirect_canonical()
+            // again with the returned target; it must not chain.
+            $this->assertNull(redirect_canonical($redirect, false));
+        } finally {
+            unregister_post_type('press_release');
+            flush_rewrite_rules();
+        }
+    }
+
+    /**
+     * A trailing-slash mismatch on the same page must not bounce a markdown
+     * request to the HTML URL or trigger a redirect loop.
+     */
+    public function test_trailing_slash_canonical_redirect_is_cancelled_on_markdown_requests(): void
+    {
+        self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
+
+        // Trailing-slash site requested without a trailing slash: /about/md.
+        $url = home_url('/about');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/about/md';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $this->go_to($url);
+
+        $this->assertNull(redirect_canonical($url, false));
+        $this->assertTrue($markdown->isAvailable());
+    }
+
+    public function test_trailing_slash_is_also_cancelled_on_sites_without_trailing_slashes(): void
+    {
+        $this->set_permalink_structure('/%postname%');
+        self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
+
+        $url = home_url('/about/');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/about/md/';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $this->go_to($url);
+
+        $this->assertNull(redirect_canonical($url, false));
+        $this->assertTrue($markdown->isAvailable());
+    }
+
+    /**
+     * A plugin filter registered after gds-llms (e.g. Polylang's static front
+     * page redirect) must not bounce a markdown request to the HTML page.
+     */
+    public function test_later_canonical_redirect_filters_for_the_same_page_are_cancelled(): void
+    {
+        $front = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Home']);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
+        $url = home_url('/?x=1');
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/md/?x=1';
+
+        $markdown = new Markdown;
+        $markdown->register();
+        $redirect = fn () => home_url('/');
+        add_filter('redirect_canonical', $redirect);
+        $this->go_to($url);
+
+        $canonical = redirect_canonical($url, false);
+        remove_filter('redirect_canonical', $redirect);
+
+        $this->assertNull($canonical);
+        $this->assertTrue($markdown->isAvailable());
+    }
+
+    public function test_filter_canonical_redirect_preserves_query_and_skips_non_html_targets(): void
+    {
+        $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
+        $this->go_to(get_permalink($page));
+        $markdown = new Markdown;
+
+        $this->assertSame(
+            'https://example.org/md/?utm_source=x',
+            $markdown->filterCanonicalRedirect('https://example.org/?utm_source=x', 'https://example.org/press-release/some-post/?utm_source=x'),
+        );
+        $this->assertSame(
+            'https://example.org/new-post/md',
+            $markdown->filterCanonicalRedirect('https://example.org/new-post', 'https://example.org/old-post'),
+        );
+        $this->assertSame(
+            'https://example.org/about/md/',
+            $markdown->filterCanonicalRedirect('https://example.org/about/', 'http://www.example.org/about/'),
+        );
+        $this->assertSame(
+            'https://example.org/new-post/md/',
+            $markdown->filterCanonicalRedirect('https://example.org/new-post/md/', 'https://example.org/old-post/'),
+        );
+        $this->assertFalse(
+            $markdown->filterCanonicalRedirect('https://example.org/uploads/file.pdf', 'https://example.org/old-post/'),
+        );
+        $this->assertFalse(
+            $markdown->filterCanonicalRedirect(false, 'https://example.org/about/'),
+        );
+    }
+
     public function test_alternate_link_is_printed_on_a_page(): void
     {
         $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'about']);
