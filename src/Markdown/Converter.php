@@ -40,6 +40,12 @@ class Converter
      */
     protected const WHITESPACE = " \t\n\r\f";
 
+    /**
+     * Kickers above a page's own H1 -- a date, category, eyebrow or byline --
+     * fit well inside this; body copy before a promotional H1 does not.
+     */
+    protected const MAX_KICKER = 120;
+
     protected HTMLDocument $doc;
 
     /**
@@ -50,8 +56,8 @@ class Converter
     /**
      * Convert a whole page: its `<main>` (or `role="main"`), else its `<body>`,
      * between the page's frontmatter and its JSON-LD. The page's `<title>`
-     * becomes the H1 unless the main content starts with one, or has one that
-     * matches it.
+     * becomes the H1 unless the main content starts with one (alone or under a
+     * short kicker), or has one that matches it.
      */
     public function page(string $html): string
     {
@@ -78,11 +84,11 @@ class Converter
         $markdown = $this->toMarkdown($this->clean($main));
 
         // An H1 further down, a promotion's say, does not title the page unless
-        // it says what the `<title>` does, under a kicker for instance.
+        // it sits under a short kicker at the top or says what `<title>` does.
         if (! str_starts_with($markdown, '# ') && ($title = $this->doc->querySelector('title'))) {
             $title = Format::text($title->textContent);
 
-            if (! $this->hasHeadingFor($main, $title)) {
+            if (! $this->hasLeadingHeading($main) && ! $this->hasHeadingFor($main, $title)) {
                 $markdown = trim('# '.$title."\n\n".$markdown);
             }
         }
@@ -106,6 +112,52 @@ class Converter
         $main = $this->doc->querySelector('main');
 
         return $main ? $this->toMarkdown($this->clean($main)) : '';
+    }
+
+    /**
+     * Whether the first heading in `$main` is an H1 preceded only by a short
+     * kicker (a date, category or eyebrow), not by other headings or body copy.
+     */
+    protected function hasLeadingHeading(Element $main): bool
+    {
+        $heading = null;
+        foreach ($main->querySelectorAll('h1, h2, h3, h4, h5, h6') as $candidate) {
+            if (Format::text($candidate->textContent) !== '' || $candidate->querySelector('img')) {
+                $heading = $candidate;
+                break;
+            }
+        }
+
+        if (! $heading || $heading->localName !== 'h1') {
+            return false;
+        }
+
+        $text = '';
+        $stack = [$main];
+
+        while ($node = array_pop($stack)) {
+            if ($node === $heading) {
+                break;
+            }
+            if ($node instanceof Text) {
+                $text .= $node->data;
+
+                continue;
+            }
+            if ($node instanceof Element) {
+                if ($node->matches('table, blockquote, pre, hr')) {
+                    return false;
+                }
+                if ($node->matches(self::BLOCKS)) {
+                    $text .= ' ';
+                }
+                for ($child = $node->lastChild; $child; $child = $child->previousSibling) {
+                    $stack[] = $child;
+                }
+            }
+        }
+
+        return mb_strlen(Format::text($text)) <= self::MAX_KICKER;
     }
 
     /**
