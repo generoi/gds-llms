@@ -77,7 +77,9 @@ class WooCommerceProvider extends WordPressProvider
     protected function findProductIdBySku(string $query): int
     {
         $sku = trim($query);
-        if ($sku === '' || preg_match('/\s/', $sku)) {
+        // Skip plain dictionary words (e.g. "autonostin") to avoid an extra DB
+        // query on normal searches; SKUs contain digits or code separators.
+        if ($sku === '' || strlen($sku) > 64 || preg_match('/\s/', $sku) || ! preg_match('/[\d\-_.\/]/', $sku)) {
             return 0;
         }
 

@@ -29,6 +29,12 @@ class Filter implements QueryFilter
     public const TYPE_STRING = 'string';
 
     /**
+     * Upper bound on comma-separated / array values in a single filter param
+     * to prevent unbounded SQL IN (...) lists.
+     */
+    public const MAX_ITEMS = 20;
+
+    /**
      * @param  string[]  $values  Allowed values for enum filters, or example values.
      * @param  (Closure(array<string, mixed>, mixed, Request): array<string, mixed>)|null  $apply
      */
@@ -433,31 +439,28 @@ class Filter implements QueryFilter
      */
     protected function normalizeItems(mixed $raw): array
     {
+        $items = [];
         if (is_array($raw)) {
-            $values = [];
             foreach ($raw as $item) {
                 if (is_scalar($item)) {
                     $trimmed = trim((string) $item);
                     if ($trimmed !== '') {
-                        $values[] = $trimmed;
+                        $items[] = $trimmed;
                     }
                 }
             }
-
-            return $values;
+        } elseif (is_scalar($raw)) {
+            $string = trim((string) $raw);
+            if ($string !== '') {
+                $parts = $this->multiple ? explode(',', $string) : [$string];
+                $items = array_values(array_filter(array_map('trim', $parts), static fn (string $v) => $v !== ''));
+            }
         }
 
-        if (! is_scalar($raw)) {
-            return [];
+        if (count($items) > self::MAX_ITEMS) {
+            throw new InvalidArgumentException(sprintf('Too many values for `%s` (max %d).', $this->name, self::MAX_ITEMS));
         }
 
-        $string = trim((string) $raw);
-        if ($string === '') {
-            return [];
-        }
-
-        $parts = $this->multiple ? explode(',', $string) : [$string];
-
-        return array_values(array_filter(array_map('trim', $parts), static fn (string $v) => $v !== ''));
+        return $items;
     }
 }

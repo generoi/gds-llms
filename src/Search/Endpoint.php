@@ -41,9 +41,42 @@ class Endpoint
     public const MAX_QUERY = 200;
 
     /**
+     * Cap search tokens so core WP_Query cannot be forced into dozens of
+     * `LIKE '%w%'` clauses by a string of single-letter words.
+     */
+    public const MAX_QUERY_WORDS = 16;
+
+    /**
+     * Upper bound on `page` to prevent deep SQL OFFSET scans (`LIMIT 999980, 10`).
+     */
+    public const MAX_PAGE = 20;
+
+    /**
+     * Maximum filter names listed inline in `agent:instructions` so sites with
+     * dozens of product attributes do not bloat `<head>` and every frontmatter.
+     */
+    public const MAX_ADVERTISED_FILTERS = 10;
+
+    /**
+     * Default cap on refinement choices rendered per facet.
+     */
+    public const MAX_FACET_CHOICES = 20;
+
+    /**
      * Maximum HTTP QUERY request body size in bytes.
      */
     public const MAX_BODY = 4096;
+
+    /**
+     * External object cache group and default TTL (seconds) for anonymous search
+     * responses. Only used when `wp_using_ext_object_cache()` is true (Redis /
+     * Memcached) -- never written to `wp_options` transients.
+     */
+    public const CACHE_GROUP = 'gds_llms_search';
+
+    public const OBJECT_CACHE_TTL = 300;
+
+    protected static bool $pendingGenerationBump = false;
 
     public function register(): void
     {
@@ -51,6 +84,11 @@ class Endpoint
         add_action('wp_head', [$this, 'printMetaTags']);
         // After a site's own fields, so the block closes the frontmatter.
         add_filter('gds/llms/frontmatter', [$this, 'addFrontmatter'], 20);
+
+        add_action('transition_post_status', [$this, 'scheduleCacheBumpForStatus'], 10, 3);
+        add_action('save_post', [$this, 'scheduleCacheBumpForPost'], 10, 2);
+        add_action('deleted_post', [$this, 'scheduleCacheBumpForPost'], 10, 2);
+        add_action('shutdown', [$this, 'flushPendingCacheBump']);
     }
 
     public static function isEnabled(): bool
@@ -127,7 +165,9 @@ class Endpoint
 
         $filterNames = array_map(static fn (FilterContract $filter) => $filter->name(), $provider->filters());
         if ($filterNames !== []) {
-            $instructions .= sprintf(' Filters: %s.', implode(', ', $filterNames));
+            $shown = array_slice($filterNames, 0, self::MAX_ADVERTISED_FILTERS);
+            $suffix = count($filterNames) > self::MAX_ADVERTISED_FILTERS ? ' (call without q for full list)' : '';
+            $instructions .= sprintf(' Filters: %s%s.', implode(', ', $shown), $suffix);
         }
 
         $advertisement = [
@@ -225,20 +265,23 @@ class Endpoint
 
         // Tags only: a row per query in sage-cachetags' store would grow it
         // without limit, so a cache that purges by URL lets these expire.
-        if ($result['status'] === 200 && $result['response'] instanceof Response && $result['request'] instanceof Request) {
+        if ($result['status'] === 200 && $result['request'] instanceof Request) {
             $searchResponse = $result['response'];
             $searchRequest = $result['request'];
-            CacheTags::sendTags(static function () use ($searchResponse, $searchRequest, $provider): array {
+            $postIds = $result['post_ids'];
+            $extraTags = $result['cache_tags'];
+
+            CacheTags::sendTags(static function () use ($searchResponse, $searchRequest, $provider, $postIds, $extraTags): array {
                 $tags = [
-                    CoreTags::posts($searchResponse->postIds()),
-                    ...$searchResponse->cacheTags,
+                    CoreTags::posts($postIds),
+                    ...$extraTags,
                 ];
 
                 /**
                  * Surrogate-key cache tags for a 200 /.well-known/search response.
                  *
                  * @param  array<mixed>  $tags
-                 * @param  Response  $searchResponse
+                 * @param  ?Response  $searchResponse
                  * @param  Request  $searchRequest
                  * @param  Provider  $provider
                  */
@@ -309,6 +352,10 @@ class Endpoint
                 throw new InvalidArgumentException('`page` must be a positive integer.');
             }
             $page = (int) $rawPage;
+            $maxPage = self::maxPage();
+            if ($page > $maxPage) {
+                throw new InvalidArgumentException(sprintf('`page` cannot exceed %d.', $maxPage));
+            }
         }
 
         $sorts = $provider->sorts();
@@ -358,7 +405,7 @@ class Endpoint
      * Execute a full request/response cycle from raw query/body parameters.
      *
      * @param  array<string, mixed>  $params
-     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], response: ?Response, request: ?Request}
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, cached: bool}
      */
     public function handle(array $params = [], ?Provider $provider = null): array
     {
@@ -373,8 +420,11 @@ class Endpoint
                 'headers' => $headers,
                 'body' => $this->usage($provider, $error->getMessage()),
                 'posts' => [],
+                'post_ids' => [],
+                'cache_tags' => [],
                 'response' => null,
                 'request' => null,
+                'cached' => false,
             ];
         }
 
@@ -384,9 +434,32 @@ class Endpoint
                 'headers' => $headers,
                 'body' => $this->usage($provider),
                 'posts' => [],
+                'post_ids' => [],
+                'cache_tags' => [],
                 'response' => null,
                 'request' => null,
+                'cached' => false,
             ];
+        }
+
+        $cacheTtl = self::objectCacheTtl($request, $provider);
+        $cacheKey = $cacheTtl > 0 ? self::objectCacheKey($request, $provider) : '';
+
+        if ($cacheKey !== '') {
+            $hit = wp_cache_get($cacheKey, self::CACHE_GROUP);
+            if (is_array($hit) && isset($hit['body']) && is_string($hit['body'])) {
+                return [
+                    'status' => 200,
+                    'headers' => $headers,
+                    'body' => $hit['body'],
+                    'posts' => [],
+                    'post_ids' => is_array($hit['post_ids'] ?? null) ? $hit['post_ids'] : [],
+                    'cache_tags' => is_array($hit['cache_tags'] ?? null) ? $hit['cache_tags'] : [],
+                    'response' => null,
+                    'request' => $request,
+                    'cached' => true,
+                ];
+            }
         }
 
         $searchResponse = $provider->search($request);
@@ -413,13 +486,27 @@ class Endpoint
             );
         }
 
+        $body = $this->render($request, $searchResponse, $provider);
+        $postIds = $searchResponse->postIds();
+
+        if ($cacheKey !== '') {
+            wp_cache_set($cacheKey, [
+                'body' => $body,
+                'post_ids' => $postIds,
+                'cache_tags' => $searchResponse->cacheTags,
+            ], self::CACHE_GROUP, $cacheTtl);
+        }
+
         return [
             'status' => 200,
             'headers' => $headers,
-            'body' => $this->render($request, $searchResponse, $provider),
+            'body' => $body,
             'posts' => $searchResponse->posts(),
+            'post_ids' => $postIds,
+            'cache_tags' => $searchResponse->cacheTags,
             'response' => $searchResponse,
             'request' => $request,
+            'cached' => false,
         ];
     }
 
@@ -427,7 +514,7 @@ class Endpoint
      * Convenience wrapper for programmatic and test calls.
      *
      * @param  array<string, mixed>  $filters
-     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], response: ?Response, request: ?Request}
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, cached: bool}
      */
     public function response(
         string $query = '',
@@ -489,8 +576,14 @@ class Endpoint
             $blocks[] = implode(' ', $meta);
         }
 
-        $items = array_map(fn (Result $result) => $this->formatItemHtml($result), $response->results);
-        $blocks[] = (new Converter(home_url('/')))->fragment('<ul><li>'.implode('</li><li>', $items).'</li></ul>');
+        // Fast path: render Markdown directly without DOM parsing or HtmlConverter
+        // when no site filter modifies the HTML listing item.
+        if (has_filter('gds/llms/markdown_listing_item')) {
+            $items = array_map(fn (Result $result) => $this->formatItemHtml($result), $response->results);
+            $blocks[] = (new Converter(home_url('/')))->fragment('<ul><li>'.implode('</li><li>', $items).'</li></ul>');
+        } else {
+            $blocks[] = implode("\n", array_map(fn (Result $result) => $this->formatItemMarkdown($result), $response->results));
+        }
 
         $refine = $this->refineSection($request, $response, $provider, true);
         if ($refine !== '') {
@@ -498,6 +591,30 @@ class Endpoint
         }
 
         return implode("\n\n", $blocks)."\n";
+    }
+
+    protected function formatItemMarkdown(Result $result): string
+    {
+        $line = sprintf('- [%s](%s)', Format::linkLabel($result->title), Format::linkUrl($result->url));
+
+        if ($result->markdownUrl !== '') {
+            $line .= sprintf(' ([markdown](%s))', Format::linkUrl($result->markdownUrl));
+        }
+
+        if ($result->date !== '') {
+            $line .= ' ('.Format::text($result->date).')';
+        }
+
+        $badges = array_values(array_filter($result->meta, static fn (string $v) => $v !== ''));
+        if ($badges !== []) {
+            $line .= ' — '.Format::text(implode(' · ', $badges));
+        }
+
+        if ($result->snippet !== '') {
+            $line .= ': '.Format::text($result->snippet);
+        }
+
+        return $line;
     }
 
     protected function formatItemHtml(Result $result): string
@@ -548,6 +665,7 @@ class Endpoint
     protected function refineSection(Request $request, Response $response, Provider $provider, bool $includePagination): string
     {
         $lines = [];
+        $facetLimit = self::facetLimit();
 
         foreach ($response->facets as $facet) {
             if ($facet->choices === []) {
@@ -555,7 +673,7 @@ class Endpoint
             }
 
             $links = [];
-            foreach ($facet->choices as $choice) {
+            foreach (array_slice($facet->choices, 0, $facetLimit) as $choice) {
                 $label = Format::linkLabel($choice['label']);
                 if (isset($choice['count'])) {
                     $label .= ' ('.$choice['count'].')';
@@ -567,21 +685,23 @@ class Endpoint
             $lines[] = sprintf('- **%s:** %s', Format::text($facet->label), implode(', ', $links));
         }
 
-        if ($includePagination && $response->pages > 1) {
+        $maxPage = self::maxPage();
+        $visiblePages = min($response->pages, $maxPage);
+        if ($includePagination && $visiblePages > 1) {
             $nav = [];
             if ($response->page > 1) {
                 $nav[] = sprintf(
                     '[Previous page (%d of %d)](%s)',
                     $response->page - 1,
-                    $response->pages,
+                    $visiblePages,
                     Format::linkUrl($request->url(['page' => (string) ($response->page - 1)])),
                 );
             }
-            if ($response->page < $response->pages) {
+            if ($response->page < $visiblePages) {
                 $nav[] = sprintf(
                     '[Next page (%d of %d)](%s)',
                     $response->page + 1,
-                    $response->pages,
+                    $visiblePages,
                     Format::linkUrl($request->url(['page' => (string) ($response->page + 1)])),
                 );
             }
@@ -708,11 +828,131 @@ class Endpoint
     }
 
     /**
-     * A query as running text: one line, tags stripped, no longer than MAX_QUERY.
+     * A query as running text: one line, tags stripped, capped at MAX_QUERY
+     * characters and MAX_QUERY_WORDS tokens.
      */
     public static function clean(string $query): string
     {
-        return mb_substr(Format::text($query), 0, self::MAX_QUERY);
+        $clean = mb_substr(Format::text($query), 0, self::MAX_QUERY);
+        $words = preg_split('/\s+/u', $clean, self::MAX_QUERY_WORDS + 1, PREG_SPLIT_NO_EMPTY);
+
+        if ($words === false || count($words) <= self::MAX_QUERY_WORDS) {
+            return $clean;
+        }
+
+        return implode(' ', array_slice($words, 0, self::MAX_QUERY_WORDS));
+    }
+
+    /**
+     * Maximum allowed `page` parameter.
+     */
+    public static function maxPage(): int
+    {
+        /**
+         * Maximum page number accepted by /.well-known/search.
+         *
+         * @param  int  $maxPage
+         */
+        return max(1, (int) apply_filters('gds/llms/search_max_page', self::MAX_PAGE));
+    }
+
+    /**
+     * Maximum refinement choices rendered per facet.
+     */
+    public static function facetLimit(): int
+    {
+        /**
+         * Maximum refinement links rendered per facet in `## Refine search`.
+         *
+         * @param  int  $limit
+         */
+        return max(1, (int) apply_filters('gds/llms/search_facet_limit', self::MAX_FACET_CHOICES));
+    }
+
+    /**
+     * Object-cache TTL in seconds (0 when disabled or without an external object
+     * cache such as Redis/Memcached, or for logged-in/preview requests).
+     */
+    public static function objectCacheTtl(Request $request, Provider $provider): int
+    {
+        if (! wp_using_ext_object_cache() || is_user_logged_in() || is_preview()) {
+            return 0;
+        }
+
+        /**
+         * External object-cache TTL (seconds) for anonymous /.well-known/search
+         * responses. Return 0 to disable object caching.
+         *
+         * @param  int  $ttl
+         * @param  Request  $request
+         * @param  Provider  $provider
+         */
+        return max(0, (int) apply_filters('gds/llms/search_object_cache_ttl', self::OBJECT_CACHE_TTL, $request, $provider));
+    }
+
+    /**
+     * Normalized canonical cache key: case-insensitive query, sorted filters,
+     * unknown/tracking parameters dropped, shared across GET and QUERY.
+     */
+    public static function objectCacheKey(Request $request, Provider $provider): string
+    {
+        return 'res:'.md5(wp_json_encode([
+            'g' => self::cacheGeneration(),
+            'p' => $provider::class,
+            'q' => mb_strtolower($request->query),
+            'pg' => $request->page,
+            'pp' => $request->perPage,
+            's' => $request->sort,
+            'f' => $request->queryParams(['q' => null, 'page' => null, 'sort' => null]),
+        ]) ?: '');
+    }
+
+    public static function cacheGeneration(): int
+    {
+        $generation = wp_cache_get('generation', self::CACHE_GROUP);
+        if (is_int($generation) && $generation > 0) {
+            return $generation;
+        }
+
+        wp_cache_set('generation', 1, self::CACHE_GROUP);
+
+        return 1;
+    }
+
+    /**
+     * Invalidate all object-cached search responses in O(1) by bumping the
+     * generation counter.
+     */
+    public static function bumpCacheGeneration(): int
+    {
+        $next = self::cacheGeneration() + 1;
+        wp_cache_set('generation', $next, self::CACHE_GROUP);
+
+        return $next;
+    }
+
+    public function scheduleCacheBumpForStatus(string $new, string $old, WP_Post $post): void
+    {
+        if (is_post_status_viewable($new) || is_post_status_viewable($old)) {
+            $this->scheduleCacheBumpForPost($post->ID, $post);
+        }
+    }
+
+    public function scheduleCacheBumpForPost(int $postId, ?WP_Post $post = null): void
+    {
+        if (! wp_using_ext_object_cache() || ! $post || wp_is_post_revision($post) || wp_is_post_autosave($post) || ! is_post_type_viewable($post->post_type)) {
+            return;
+        }
+
+        self::$pendingGenerationBump = true;
+    }
+
+    public function flushPendingCacheBump(): void
+    {
+        if (self::$pendingGenerationBump) {
+            self::$pendingGenerationBump = false;
+            self::bumpCacheGeneration();
+        }
     }
 
     /**

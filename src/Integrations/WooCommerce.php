@@ -24,7 +24,10 @@ class WooCommerce
         add_filter('gds/llms/search_sorts', [self::class, 'searchSorts'], 10, 2);
         add_filter('gds/llms/search_query_args', [self::class, 'searchQueryArgs'], 10, 3);
         add_filter('gds/llms/search_result', [self::class, 'searchResult'], 10, 2);
+        add_filter('posts_clauses', [self::class, 'applyLookupTableClauses'], 10, 2);
     }
+
+    protected static ?bool $lookupTableExists = null;
 
     /**
      * What can be put in the cart from the product's page, keyed by what tells
@@ -192,7 +195,19 @@ class WooCommerce
      */
     public static function priceText(WP_Post $post): string
     {
-        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post)) || $product->get_price() === '') {
+        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post))) {
+            return '';
+        }
+
+        return self::priceTextForProduct($product);
+    }
+
+    /**
+     * Format a loaded product's display price without re-fetching the product.
+     */
+    protected static function priceTextForProduct(\WC_Product $product): string
+    {
+        if ($product->get_price() === '') {
             return '';
         }
 
@@ -352,11 +367,16 @@ class WooCommerce
                     }
                 }
 
+                if (self::canUseLookupTable($args)) {
+                    return self::addLookupConstraint($args, 'sku', $sku);
+                }
+
+                // Exact match on wp_postmeta avoids unindexed leading-wildcard LIKE '%...%' scans.
                 $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
                 $metaQuery[] = [
                     'key' => '_sku',
                     'value' => $sku,
-                    'compare' => 'LIKE',
+                    'compare' => '=',
                 ];
                 $args['meta_query'] = $metaQuery;
 
@@ -370,6 +390,11 @@ class WooCommerce
             description: 'Minimum product price',
             apply: static function (array $args, float $value): array {
                 $args = self::restrictToProducts($args);
+
+                if (self::canUseLookupTable($args)) {
+                    return self::addLookupConstraint($args, 'min_price', $value);
+                }
+
                 $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
                 $metaQuery[] = [
                     'key' => '_price',
@@ -389,6 +414,11 @@ class WooCommerce
             description: 'Maximum product price',
             apply: static function (array $args, float $value): array {
                 $args = self::restrictToProducts($args);
+
+                if (self::canUseLookupTable($args)) {
+                    return self::addLookupConstraint($args, 'max_price', $value);
+                }
+
                 $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
                 $metaQuery[] = [
                     'key' => '_price',
@@ -408,6 +438,11 @@ class WooCommerce
             description: 'Only products in stock',
             apply: static function (array $args, bool $value): array {
                 $args = self::restrictToProducts($args);
+
+                if (self::canUseLookupTable($args)) {
+                    return self::addLookupConstraint($args, 'in_stock', $value);
+                }
+
                 $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
                 $metaQuery[] = [
                     'key' => '_stock_status',
@@ -426,6 +461,10 @@ class WooCommerce
             description: 'Only products currently on sale',
             apply: static function (array $args, bool $value): array {
                 $args = self::restrictToProducts($args);
+
+                if (self::canUseLookupTable($args)) {
+                    return self::addLookupConstraint($args, 'on_sale', $value);
+                }
 
                 if (function_exists('wc_get_product_ids_on_sale')) {
                     $saleIds = array_values(array_filter(array_map('intval', wc_get_product_ids_on_sale())));
@@ -490,6 +529,11 @@ class WooCommerce
             description: 'Minimum average product rating (1–5)',
             apply: static function (array $args, float $value): array {
                 $args = self::restrictToProducts($args);
+
+                if (self::canUseLookupTable($args)) {
+                    return self::addLookupConstraint($args, 'min_rating', $value);
+                }
+
                 $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
                 $metaQuery[] = [
                     'key' => '_wc_average_rating',
@@ -541,26 +585,24 @@ class WooCommerce
     }
 
     /**
-     * Attach product price, availability and SKU badges to search results.
+     * Attach product price, availability and SKU badges to search results
+     * (loading the WC_Product once per result).
      */
     public static function searchResult(Result $result, WP_Post $post): Result
     {
-        if ($post->post_type !== 'product') {
+        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post))) {
             return $result;
         }
 
         $meta = $result->meta;
-        if (($price = self::priceText($post)) !== '') {
+        if (($price = self::priceTextForProduct($product)) !== '') {
             $meta['price'] = $price;
         }
-
-        if (function_exists('wc_get_product') && ($product = wc_get_product($post))) {
-            if (($availability = self::availabilityText($product)) !== '') {
-                $meta['availability'] = $availability;
-            }
-            if (($sku = (string) $product->get_sku()) !== '') {
-                $meta['sku'] = 'SKU: '.$sku;
-            }
+        if (($availability = self::availabilityText($product)) !== '') {
+            $meta['availability'] = $availability;
+        }
+        if (($sku = (string) $product->get_sku()) !== '') {
+            $meta['sku'] = 'SKU: '.$sku;
         }
 
         return $meta !== $result->meta ? $result->with(meta: $meta) : $result;
@@ -607,23 +649,8 @@ class WooCommerce
 
         $args = self::restrictToProducts($args);
 
-        if (function_exists('WC')) {
-            $wcOrderby = match ($sort) {
-                'price_asc' => 'price',
-                'price_desc' => 'price-desc',
-                'popularity' => 'popularity',
-                'rating' => 'rating',
-            };
-            $ordering = WC()->query->get_catalog_ordering_args($wcOrderby);
-            if (! empty($ordering['orderby'])) {
-                $args['orderby'] = $ordering['orderby'];
-                $args['order'] = $ordering['order'] ?? 'DESC';
-                if (! empty($ordering['meta_key'])) {
-                    $args['meta_key'] = $ordering['meta_key'];
-                }
-
-                return $args;
-            }
+        if (self::canUseLookupTable($args)) {
+            return self::addLookupConstraint($args, 'sort', $sort);
         }
 
         return match ($sort) {
@@ -632,6 +659,114 @@ class WooCommerce
             'popularity' => array_merge($args, ['meta_key' => 'total_sales', 'orderby' => 'meta_value_num', 'order' => 'DESC']),
             'rating' => array_merge($args, ['meta_key' => '_wc_average_rating', 'orderby' => 'meta_value_num', 'order' => 'DESC']),
         };
+    }
+
+    /**
+     * Apply a single scoped INNER JOIN on `wc_product_meta_lookup` for product
+     * filters and sorts, replacing multiple unindexed `wp_postmeta` joins and
+     * avoiding global `WC()->query->get_catalog_ordering_args()` hook leaks.
+     *
+     * @param  array{where: string, groupby: string, join: string, orderby: string, distinct: string, fields: string, limits: string}  $clauses
+     * @return array{where: string, groupby: string, join: string, orderby: string, distinct: string, fields: string, limits: string}
+     */
+    public static function applyLookupTableClauses(array $clauses, \WP_Query $query): array
+    {
+        $lookup = $query->get('gds_llms_wc_lookup');
+        if (! is_array($lookup) || $lookup === []) {
+            return $clauses;
+        }
+
+        global $wpdb;
+
+        $table = $wpdb->prefix.'wc_product_meta_lookup';
+        if (! str_contains($clauses['join'], 'gds_wc_lookup')) {
+            $clauses['join'] .= " INNER JOIN {$table} AS gds_wc_lookup ON {$wpdb->posts}.ID = gds_wc_lookup.product_id";
+        }
+
+        if (isset($lookup['min_price'])) {
+            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.max_price >= %f', (float) $lookup['min_price']);
+        }
+
+        if (isset($lookup['max_price'])) {
+            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.min_price <= %f', (float) $lookup['max_price']);
+        }
+
+        if (array_key_exists('in_stock', $lookup)) {
+            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.stock_status = %s', $lookup['in_stock'] ? 'instock' : 'outofstock');
+        }
+
+        if (array_key_exists('on_sale', $lookup)) {
+            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.onsale = %d', $lookup['on_sale'] ? 1 : 0);
+        }
+
+        if (isset($lookup['min_rating'])) {
+            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.average_rating >= %f', (float) $lookup['min_rating']);
+        }
+
+        if (isset($lookup['sku']) && is_string($lookup['sku']) && $lookup['sku'] !== '') {
+            // Prefix LIKE uses the `sku` index on wc_product_meta_lookup.
+            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.sku LIKE %s', $wpdb->esc_like($lookup['sku']).'%');
+        }
+
+        if (isset($lookup['sort'])) {
+            $orderClause = match ($lookup['sort']) {
+                'price_asc' => "gds_wc_lookup.min_price ASC, {$wpdb->posts}.ID ASC",
+                'price_desc' => "gds_wc_lookup.max_price DESC, {$wpdb->posts}.ID DESC",
+                'popularity' => "gds_wc_lookup.total_sales DESC, {$wpdb->posts}.ID DESC",
+                'rating' => "gds_wc_lookup.average_rating DESC, gds_wc_lookup.rating_count DESC, {$wpdb->posts}.ID DESC",
+                default => '',
+            };
+            if ($orderClause !== '') {
+                $clauses['orderby'] = $orderClause;
+            }
+        }
+
+        return $clauses;
+    }
+
+    /**
+     * Whether `wp_wc_product_meta_lookup` can be used for this query.
+     *
+     * Relevanssi does not execute WordPress' `posts_clauses`, so keyword queries
+     * handled by Relevanssi keep standard `meta_query` / `meta_key` args.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    protected static function canUseLookupTable(array $args): bool
+    {
+        if (! empty($args['s']) && Relevanssi::isActive()) {
+            return false;
+        }
+
+        return self::hasLookupTable();
+    }
+
+    public static function hasLookupTable(): bool
+    {
+        if (self::$lookupTableExists === null) {
+            if (! self::isActive()) {
+                return false;
+            }
+
+            global $wpdb;
+            $table = $wpdb->prefix.'wc_product_meta_lookup';
+            self::$lookupTableExists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
+        }
+
+        return self::$lookupTableExists;
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array<string, mixed>
+     */
+    protected static function addLookupConstraint(array $args, string $key, mixed $value): array
+    {
+        $lookup = isset($args['gds_llms_wc_lookup']) && is_array($args['gds_llms_wc_lookup']) ? $args['gds_llms_wc_lookup'] : [];
+        $lookup[$key] = $value;
+        $args['gds_llms_wc_lookup'] = $lookup;
+
+        return $args;
     }
 
     /**

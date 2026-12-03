@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\CacheControl;
+use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\ContentSource;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
@@ -684,5 +685,173 @@ class SearchTest extends WP_UnitTestCase
         $this->assertFalse(has_action('template_redirect', [$search, 'send']));
         $this->assertSame('', get_echo([new Search, 'printMetaTags']));
         $this->assertStringNotContainsString('agent:', (new Markdown)->markdown(new ContentSource($post)));
+    }
+
+    public function test_dos_caps_limit_page_query_words_filter_items_facet_choices_and_advertised_filters(): void
+    {
+        $tooDeep = (new Search)->handle(['q' => 'pumps', 'page' => (string) (Search::MAX_PAGE + 1)]);
+        $this->assertSame(400, $tooDeep['status']);
+        $this->assertStringContainsString('cannot exceed '.Search::MAX_PAGE, $tooDeep['body']);
+
+        // Query words capped at MAX_QUERY_WORDS.
+        $words = implode(' ', array_map(fn (int $i) => 'w'.$i, range(1, 25)));
+        $this->assertCount(Search::MAX_QUERY_WORDS, explode(' ', Search::clean($words)));
+
+        // Multi-value filter items capped at Filter::MAX_ITEMS.
+        $many = implode(',', array_map(fn (int $i) => 'cat-'.$i, range(1, Filter::MAX_ITEMS + 1)));
+        $tooMany = (new Search)->handle(['category' => $many]);
+        $this->assertSame(400, $tooMany['status']);
+        $this->assertStringContainsString('Too many values for `category`', $tooMany['body']);
+
+        // Facet choices capped at MAX_FACET_CHOICES (and filterable).
+        self::factory()->post->create(['post_title' => 'Pump']);
+        $choices = array_map(fn (int $i) => ['value' => 'b'.$i, 'label' => 'Brand '.$i, 'count' => $i], range(1, 30));
+        add_filter('gds/llms/search_facets', fn () => [new Facet('brand', 'Brand', $choices)]);
+        add_filter('gds/llms/search_facet_limit', fn () => 5);
+
+        $facetResponse = (new Search)->handle(['q' => 'Pump']);
+        $this->assertStringContainsString('[Brand 5 (5)]', $facetResponse['body']);
+        $this->assertStringNotContainsString('[Brand 6 (6)]', $facetResponse['body']);
+
+        // Advertised instructions truncate filter list cleanly when > MAX_ADVERTISED_FILTERS.
+        add_filter('gds/llms/search_filters', function (array $filters): array {
+            for ($i = 1; $i <= 12; $i++) {
+                $filters[] = Filter::string('extra_'.$i, 'Extra '.$i);
+            }
+
+            return $filters;
+        });
+        $ad = Search::advertisement();
+        $this->assertStringContainsString('(call without q for full list)', $ad['instructions']);
+    }
+
+    public function test_fast_path_markdown_and_markdown_listing_item_filter_fallback(): void
+    {
+        $post = self::factory()->post->create(['post_title' => 'Valve', 'post_excerpt' => 'Short desc.']);
+        $url = get_permalink($post);
+
+        // Fast path (no markdown_listing_item filter).
+        $fast = (new Search)->handle(['q' => 'Valve']);
+        $this->assertStringContainsString('- [Valve]('.$url.') ([markdown]('.Markdown::url($url).'))', $fast['body']);
+        $this->assertStringContainsString(': Short desc.', $fast['body']);
+
+        // Filter fallback path (HTML converted via Converter::fragment()).
+        add_filter('gds/llms/markdown_listing_item', fn (string $item) => $item.' <em>featured</em>');
+        $filtered = (new Search)->handle(['q' => 'Valve']);
+        $this->assertStringContainsString('*featured*', $filtered['body']);
+    }
+
+    public function test_woocommerce_lookup_table_clauses_build_single_indexed_join_without_leaking(): void
+    {
+        global $wpdb;
+
+        $base = [
+            'where' => '',
+            'groupby' => '',
+            'join' => '',
+            'orderby' => "{$wpdb->posts}.post_date DESC",
+            'distinct' => '',
+            'fields' => "{$wpdb->posts}.*",
+            'limits' => 'LIMIT 0, 10',
+        ];
+
+        // Normal query without gds_llms_wc_lookup is untouched.
+        $untouched = WooCommerce::applyLookupTableClauses($base, new \WP_Query);
+        $this->assertSame($base, $untouched);
+
+        // Search query with lookup constraints gets a single INNER JOIN + indexed WHERE/ORDER BY.
+        $query = new \WP_Query;
+        $query->set('gds_llms_wc_lookup', [
+            'min_price' => 100.0,
+            'max_price' => 500.0,
+            'in_stock' => true,
+            'on_sale' => true,
+            'min_rating' => 4.5,
+            'sku' => 'HM250',
+            'sort' => 'price_asc',
+        ]);
+
+        $clauses = WooCommerce::applyLookupTableClauses($base, $query);
+        $where = $wpdb->remove_placeholder_escape($clauses['where']);
+
+        $this->assertSame(1, substr_count($clauses['join'], 'wc_product_meta_lookup AS gds_wc_lookup'));
+        $this->assertStringContainsString('gds_wc_lookup.max_price >= 100', $where);
+        $this->assertStringContainsString('gds_wc_lookup.min_price <= 500', $where);
+        $this->assertStringContainsString("gds_wc_lookup.stock_status = 'instock'", $where);
+        $this->assertStringContainsString('gds_wc_lookup.onsale = 1', $where);
+        $this->assertStringContainsString('gds_wc_lookup.average_rating >= 4.5', $where);
+        $this->assertStringContainsString("gds_wc_lookup.sku LIKE 'HM250%'", $where);
+        $this->assertStringNotContainsString("'%HM250%'", $where);
+        $this->assertStringStartsWith('gds_wc_lookup.min_price ASC', $clauses['orderby']);
+    }
+
+    public function test_external_object_cache_deduplicates_normalized_queries_and_invalidates_on_bump(): void
+    {
+        $wasExternal = wp_using_ext_object_cache();
+        wp_using_ext_object_cache(true);
+
+        try {
+            $calls = 0;
+            $provider = new class($calls) implements Provider
+            {
+                public function __construct(public int &$calls) {}
+
+                public function search(Request $request): Response
+                {
+                    $this->calls++;
+
+                    return new Response(
+                        results: [new Result(title: 'Cached Pump', url: 'https://example.com/pump/', postId: 42)],
+                        total: 1,
+                    );
+                }
+
+                public function filters(): array
+                {
+                    return [
+                        Filter::enum('type', 'Type', ['post', 'page']),
+                        Filter::boolean('in_stock', 'In stock'),
+                    ];
+                }
+
+                public function sorts(): array
+                {
+                    return ['relevance'];
+                }
+
+                public function supportsNaturalLanguage(): bool
+                {
+                    return false;
+                }
+            };
+
+            $first = (new Search)->handle(['q' => 'pumps', 'type' => 'post', 'in_stock' => 'true'], $provider);
+            $this->assertFalse($first['cached']);
+            $this->assertSame(1, $calls);
+            $this->assertSame([42], $first['post_ids']);
+
+            // Different case, swapped filter order and tracking param hit the same cache entry.
+            $second = (new Search)->handle(['in_stock' => '1', 'type' => 'post', 'q' => '  PUMPS ', 'utm_source' => 'agent'], $provider);
+            $this->assertTrue($second['cached']);
+            $this->assertSame(1, $calls);
+            $this->assertSame($first['body'], $second['body']);
+            $this->assertSame([42], $second['post_ids']);
+
+            // Logged-in requests bypass the shared cache.
+            wp_set_current_user(self::factory()->user->create(['role' => 'editor']));
+            $loggedIn = (new Search)->handle(['q' => 'pumps', 'type' => 'post', 'in_stock' => 'true'], $provider);
+            $this->assertFalse($loggedIn['cached']);
+            $this->assertSame(2, $calls);
+            wp_set_current_user(0);
+
+            // Bumping the generation counter invalidates in O(1).
+            Search::bumpCacheGeneration();
+            $afterBump = (new Search)->handle(['q' => 'pumps', 'type' => 'post', 'in_stock' => 'true'], $provider);
+            $this->assertFalse($afterBump['cached']);
+            $this->assertSame(3, $calls);
+        } finally {
+            wp_set_current_user(0);
+            wp_using_ext_object_cache($wasExternal);
+        }
     }
 }

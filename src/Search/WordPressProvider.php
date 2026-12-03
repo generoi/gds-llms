@@ -151,10 +151,12 @@ class WordPressProvider implements Provider
                 continue;
             }
             $visible[] = $post;
+            if (count($visible) >= $request->perPage) {
+                break;
+            }
         }
 
-        $pagePosts = array_slice($visible, 0, $request->perPage);
-        $results = array_map(fn (WP_Post $post) => $this->toResult($post, $request), $pagePosts);
+        $results = array_map(fn (WP_Post $post) => $this->toResult($post, $request), $visible);
 
         $found = max(count($visible), (int) $query->found_posts - $hiddenCount);
         $pages = $found > 0 ? (int) ceil($found / $request->perPage) : 1;
