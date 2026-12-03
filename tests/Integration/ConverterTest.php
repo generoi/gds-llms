@@ -464,6 +464,25 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString("\n### [Ring](https://example.com/ring/)\n", $this->convert("<h3>\n  <a href=\"/ring/\"> Ring </a>\n</h3>"));
     }
 
+    public function test_edge_line_breaks_inside_a_link_are_kept_outside_it(): void
+    {
+        $markdown = $this->convert(
+            '<p><a href="tel:040 123 4567">040 123 4567<br></a><a href="mailto:user@example.com">user@example.com</a></p>'
+            .'<p><a href="mailto:user@example.com">user@example.com<br></a><a href="tel:040 123 4567">040 123 4567</a></p>'
+            .'<p>Phone:<a href="tel:040 123 4567"><br>040 123 4567</a></p>'
+            .'<p><a href="/a/"><span>Line 1<br></span></a><a href="/b/">Line 2</a></p>'
+            .'<p><a href="/c/">First<br>Second</a></p>'
+            .'<table><tr><th>Contact</th><th>Single</th></tr><tr><td><a href="tel:040 123 4567">040 123 4567<br></a><a href="mailto:user@example.com">user@example.com</a></td><td><a href="tel:040 123 4567">040 123 4567<br></a></td></tr></table>'
+        );
+
+        $this->assertStringContainsString("[040 123 4567](tel:040%20123%204567)\n<user@example.com>", $markdown);
+        $this->assertStringContainsString("<user@example.com>\n[040 123 4567](tel:040%20123%204567)", $markdown);
+        $this->assertStringContainsString("Phone:\n[040 123 4567](tel:040%20123%204567)", $markdown);
+        $this->assertStringContainsString("[Line 1](https://example.com/a/)\n[Line 2](https://example.com/b/)", $markdown);
+        $this->assertStringContainsString('[First Second](https://example.com/c/)', $markdown);
+        $this->assertStringContainsString('| [040 123 4567](tel:040%20123%204567)<br><user@example.com> | [040 123 4567](tel:040%20123%204567) |', $markdown);
+    }
+
     public function test_template_indentation_does_not_indent_lines(): void
     {
         $markdown = $this->convert(
