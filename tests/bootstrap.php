@@ -51,6 +51,28 @@ function gds_llms_plugin_file(string $plugin): ?string
     return null;
 }
 
+// wp-env's /var/www/html/wp-config.php ends with `require_once ABSPATH . 'wp-settings.php'`,
+// which boots WordPress BEFORE wp-phpunit runs install.php and loads every
+// plugin activated in the tests-wordpress DB. Prefer wp-env's dedicated
+// wp-tests-config.php (which omits wp-settings.php), and also guard
+// active_plugins during bootstrap so each PHPUnit run loads ONLY gds-llms
+// (plus the single plugin requested via GDS_LLMS_REAL_PLUGIN).
+if (
+    ! defined('WP_TESTS_CONFIG_FILE_PATH')
+    && getenv('WP_PHPUNIT__TESTS_CONFIG') === '/var/www/html/wp-config.php'
+    && file_exists('/wordpress-phpunit/wp-tests-config.php')
+) {
+    define('WP_TESTS_CONFIG_FILE_PATH', '/wordpress-phpunit/wp-tests-config.php');
+}
+
+$suppressActivePlugins = static fn (): array => [];
+tests_add_filter('pre_option_active_plugins', $suppressActivePlugins, 1);
+tests_add_filter('pre_site_option_active_sitewide_plugins', $suppressActivePlugins, 1);
+tests_add_filter('plugins_loaded', static function () use ($suppressActivePlugins): void {
+    remove_filter('pre_option_active_plugins', $suppressActivePlugins, 1);
+    remove_filter('pre_site_option_active_sitewide_plugins', $suppressActivePlugins, 1);
+}, 1);
+
 tests_add_filter('muplugins_loaded', function () use ($realPlugin): void {
     $pluginMap = [
         'yoast' => ['wordpress-seo/wp-seo.php'],
