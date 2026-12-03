@@ -55,4 +55,11 @@ class LeadingHeadingTest extends WP_UnitTestCase
         $this->assertStringEndsWith("## Overview\n\n# Story\n", $markdown);
         $this->assertSame(1, preg_match_all('/^# /m', $markdown));
     }
+
+    public function test_an_h1_inside_a_blockquote_still_gets_the_page_title(): void
+    {
+        $markdown = (new Converter('https://example.com/'))->page('<head><title>Acme</title></head><body><main><blockquote><h1>Quote</h1></blockquote></main></body>');
+
+        $this->assertStringEndsWith("# Acme\n\n> # Quote\n", $markdown);
+    }
 }
