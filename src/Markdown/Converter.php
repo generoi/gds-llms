@@ -145,6 +145,7 @@ class Converter
         $this->describeForms($main);
         Html::remove($main, 'input, select, textarea');
         $this->replaceIframes($main);
+        $this->replaceVideos($main);
         $this->describeFigures($main);
         $this->cleanImages($main);
         $this->cleanLinks($main);
@@ -339,6 +340,66 @@ class Converter
             $link->append($title ? sprintf(__('Embedded: %s', 'gds-llms'), $title) : __('Embedded content', 'gds-llms'));
             $iframe->replaceWith($this->paragraph($link));
         }
+    }
+
+    /**
+     * A `<video>` cannot play in markdown, so link its file as iframes are
+     * linked. Decorative background videos carry `aria-hidden="true"` and have
+     * already been dropped above.
+     */
+    protected function replaceVideos(Element $main): void
+    {
+        foreach ($main->querySelectorAll('video') as $video) {
+            $src = $this->videoSource($video);
+
+            if ($src === '') {
+                $video->remove();
+
+                continue;
+            }
+
+            $url = $this->absolute($src);
+            $name = Format::text($video->getAttribute('aria-label'))
+                ?: Format::text(Html::referenced($this->doc, (string) $video->getAttribute('aria-labelledby'))?->textContent)
+                ?: Format::text($video->getAttribute('title'))
+                ?: $this->fileName($url);
+
+            $link = $this->doc->createElement('a');
+            $link->setAttribute('href', $url);
+            /* translators: %s: title or file name of a video */
+            $link->append($name !== '' ? sprintf(__('Video: %s', 'gds-llms'), $name) : __('Video', 'gds-llms'));
+            $video->replaceWith($this->paragraph($link));
+        }
+    }
+
+    /**
+     * A video's address: `src`, else `data-src`, else the first `<source>` with
+     * one.
+     */
+    protected function videoSource(Element $video): string
+    {
+        foreach ([$video, ...$video->querySelectorAll('source')] as $element) {
+            foreach (['src', 'data-src'] as $attribute) {
+                $src = trim((string) $element->getAttribute($attribute));
+
+                if ($src !== '' && ! preg_match('/^(about|blob|data|javascript):/i', $src)) {
+                    return $src;
+                }
+            }
+        }
+
+        return '';
+    }
+
+    protected function fileName(string $url): string
+    {
+        $path = (string) wp_parse_url($url, PHP_URL_PATH);
+
+        if ($path === '' || str_ends_with($path, '/')) {
+            return '';
+        }
+
+        return Format::text(rawurldecode(basename($path)));
     }
 
     /**
