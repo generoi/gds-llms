@@ -147,7 +147,7 @@ class Converter
         $this->describeForms($main);
         Html::remove($main, 'input, select, textarea');
         $this->replaceIframes($main);
-        $this->replaceVideos($main);
+        $this->replaceMedia($main);
         $this->describeFigures($main);
         $this->cleanImages($main);
         $this->cleanLinks($main);
@@ -453,42 +453,62 @@ class Converter
     }
 
     /**
-     * A `<video>` cannot play in markdown, so link its file as iframes are
-     * linked. Decorative background videos carry `aria-hidden="true"` and have
-     * already been dropped above.
+     * A `<video>` or `<audio>` cannot play in markdown, so link its file as
+     * iframes are linked. Decorative background videos — marked
+     * `aria-hidden="true"` (already dropped above) or unnamed `autoplay` +
+     * `muted` without `controls`, as in `core/cover` — are dropped.
      */
-    protected function replaceVideos(Element $main): void
+    protected function replaceMedia(Element $main): void
     {
-        foreach ($main->querySelectorAll('video') as $video) {
-            $src = $this->videoSource($video);
+        foreach ($main->querySelectorAll('video, audio') as $media) {
+            if (! $media->isConnected) {
+                continue;
+            }
+
+            $isAudio = $media->localName === 'audio';
+            $explicitName = Format::text($media->getAttribute('aria-label'))
+                ?: Format::text(Html::referenced($this->doc, (string) $media->getAttribute('aria-labelledby'))?->textContent)
+                ?: Format::text($media->getAttribute('title'));
+
+            if (! $isAudio && $explicitName === '' && $media->hasAttribute('autoplay') && $media->hasAttribute('muted') && ! $media->hasAttribute('controls')) {
+                $media->remove();
+
+                continue;
+            }
+
+            $src = $this->mediaSource($media);
 
             if ($src === '') {
-                $video->remove();
+                $media->remove();
 
                 continue;
             }
 
             $url = $this->absolute($src);
-            $name = Format::text($video->getAttribute('aria-label'))
-                ?: Format::text(Html::referenced($this->doc, (string) $video->getAttribute('aria-labelledby'))?->textContent)
-                ?: Format::text($video->getAttribute('title'))
-                ?: $this->fileName($url);
+            $name = $explicitName ?: $this->fileName($url);
 
             $link = $this->doc->createElement('a');
             $link->setAttribute('href', $url);
-            /* translators: %s: title or file name of a video */
-            $link->append($name !== '' ? sprintf(__('Video: %s', 'gds-llms'), $name) : __('Video', 'gds-llms'));
-            $video->replaceWith($this->paragraph($link));
+
+            if ($isAudio) {
+                /* translators: %s: title or file name of an audio clip */
+                $link->append($name !== '' ? sprintf(__('Audio: %s', 'gds-llms'), $name) : __('Audio', 'gds-llms'));
+            } else {
+                /* translators: %s: title or file name of a video */
+                $link->append($name !== '' ? sprintf(__('Video: %s', 'gds-llms'), $name) : __('Video', 'gds-llms'));
+            }
+
+            $media->replaceWith($this->paragraph($link));
         }
     }
 
     /**
-     * A video's address: `src`, else `data-src`, else the first `<source>` with
-     * one.
+     * A media element's address: `src`, else `data-src`, else the first
+     * `<source>` with one.
      */
-    protected function videoSource(Element $video): string
+    protected function mediaSource(Element $media): string
     {
-        foreach ([$video, ...$video->querySelectorAll('source')] as $element) {
+        foreach ([$media, ...$media->querySelectorAll('source')] as $element) {
             foreach (['src', 'data-src'] as $attribute) {
                 $src = trim((string) $element->getAttribute($attribute));
 
