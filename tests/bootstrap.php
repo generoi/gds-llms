@@ -29,6 +29,12 @@ if ($realPlugin === 'polylang' && ! defined('PLL_ADMIN')) {
     define('PLL_ADMIN', true);
 }
 
+// Rank Math skips initializing its modules and variable replacer on a fresh DB
+// unless site registration is skipped.
+if ($realPlugin === 'rank-math' && ! defined('RANK_MATH_REGISTRATION_SKIP')) {
+    define('RANK_MATH_REGISTRATION_SKIP', true);
+}
+
 /**
  * Locate an installed plugin file by its `slug/file.php` name.
  *

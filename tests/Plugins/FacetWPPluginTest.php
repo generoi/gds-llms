@@ -63,17 +63,19 @@ class FacetWPPluginTest extends PluginTestCase
             $page = self::factory()->post->create(['post_type' => 'page', 'post_name' => 'cases', 'post_title' => 'Cases']);
             $this->go_to(get_permalink($page));
 
-            FWP()->display->active_facets = ['topics' => 'topics'];
-            FWP()->display->active_extras = [];
-            FWP()->display->json = [];
-            FWP()->facet->query_args = [
+            $query = new \WP_Query([
                 'post_type' => 'post',
                 'post_status' => 'publish',
                 'posts_per_page' => 10,
-            ];
+                'facetwp' => true,
+            ]);
+            $this->assertTrue(FacetWP::isListing($query));
+
+            FWP()->display->json = [];
+            $html = FWP()->display->render_facet(['name' => 'topics']);
+            $this->assertStringContainsString('facetwp-facet-topics', $html);
 
             FacetWP::capture();
-            $html = '<div class="facetwp-facet facetwp-facet-topics facetwp-type-checkboxes" data-name="topics" data-type="checkboxes"></div>';
             $filled = FacetWP::fill($html, home_url('/cases/'));
 
             $this->assertStringContainsString('Topics', $filled);

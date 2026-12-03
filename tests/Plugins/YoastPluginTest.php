@@ -66,7 +66,17 @@ class YoastPluginTest extends PluginTestCase
             $provider = new YoastProvider;
             $this->assertTrue($provider->isActive());
             $this->assertFalse($provider->isNoindex($listed));
-            $this->assertTrue($provider->isNoindex($hidden));
+            $hiddenMeta = YoastSEO()->meta->for_post($hidden->ID);
+            $this->assertTrue(
+                $provider->isNoindex($hidden),
+                sprintf(
+                    'Expected hidden post to be noindex (post_meta=%s wpseo_meta=%s indexable_noindex=%s robots=%s).',
+                    var_export(get_post_meta($hidden->ID, '_yoast_wpseo_meta-robots-noindex', true), true),
+                    var_export(\WPSEO_Meta::get_value('meta-robots-noindex', $hidden->ID), true),
+                    var_export($hiddenMeta ? $hiddenMeta->indexable->is_robots_noindex : 'NO_META', true),
+                    json_encode($hiddenMeta ? $hiddenMeta->robots : null),
+                ),
+            );
             $this->assertTrue($provider->isNoindex($private));
 
             // Verify front-page/page description and llms.txt listing ignore blog_public=0.
