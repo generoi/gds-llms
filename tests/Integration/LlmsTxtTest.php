@@ -521,6 +521,7 @@ class LlmsTxtTest extends WP_UnitTestCase
     public function test_the_inputs_held_in_options_flush(): void
     {
         $this->assertTrue($this->flushesAfter(fn () => update_option('blogname', 'Renamed')));
+        $this->assertTrue($this->flushesAfter(fn () => update_option('woocommerce_feature_ucp_enabled', 'yes')));
         $this->assertTrue($this->flushesAfter(fn () => set_theme_mod('nav_menu_locations', ['primary_navigation' => wp_create_nav_menu('Main')])));
         $this->assertFalse($this->flushesAfter(fn () => update_option('posts_per_page', 3)));
     }

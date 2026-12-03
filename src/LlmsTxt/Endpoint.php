@@ -53,6 +53,7 @@ class Endpoint
         'polylang',
         'woocommerce_currency',
         'woocommerce_prices_include_tax',
+        'woocommerce_feature_ucp_enabled',
         'default_product_cat',
         // Yoast's description templates, used where a post has none of its own,
         // and its noindex defaults.

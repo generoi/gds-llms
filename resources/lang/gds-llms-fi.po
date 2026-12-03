@@ -8,13 +8,38 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "POT-Creation-Date: 2026-11-10T12:55:14+00:00\n"
-"PO-Revision-Date: 2026-11-10T12:55:14+00:00\n"
+"PO-Revision-Date: 2026-12-03T11:52:32+00:00\n"
 "Language: fi\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Domain: gds-llms\n"
 
+#. Plugin Name of the plugin
+#: gds-llms.php:4
+msgid "LLMs"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: gds-llms.php:5
+msgid "https://github.com/generoi/gds-llms"
+msgstr ""
+
+#. Description of the plugin
+#: gds-llms.php:6
+msgid "Serves /llms.txt and a markdown version of every page for language models"
+msgstr ""
+
+#. Author of the plugin
+#: gds-llms.php:8
+msgid "Genero"
+msgstr ""
+
+#. Author URI of the plugin
+#: gds-llms.php:9
+msgid "https://genero.fi/"
+msgstr ""
+
 #. translators: %s: number of results
-#: src/Format.php:89
+#: src/Format.php:97
 #, php-format
 msgid "%s result"
 msgid_plural "%s results"
@@ -22,25 +47,35 @@ msgstr[0] "%s tulos"
 msgstr[1] "%s tulosta"
 
 #. translators: 1: number of results, e.g. "64 results", 2: current page, 3: number of pages
-#: src/Format.php:93
+#: src/Format.php:101
 #, php-format
 msgid "%1$s, page %2$d of %3$d."
 msgstr "%1$s, sivu %2$d/%3$d."
 
 #. translators: %s: currency code, e.g. EUR
-#: src/Integrations/WooCommerce.php:96
+#: src/Integrations/WooCommerce.php:101
 #, php-format
 msgid "Products can be bought online. Prices are in %s and include VAT."
 msgstr "Tuotteita voi ostaa verkossa. Hinnat ovat valuutassa %s ja sisältävät arvonlisäveron."
 
 #. translators: %s: currency code, e.g. EUR
-#: src/Integrations/WooCommerce.php:98
+#: src/Integrations/WooCommerce.php:103
 #, php-format
 msgid "Products can be bought online. Prices are in %s and exclude VAT."
 msgstr "Tuotteita voi ostaa verkossa. Hinnat ovat valuutassa %s ilman arvonlisäveroa."
 
+#: src/Integrations/WooCommerce.php:105
+msgid "A product's markdown has the links that put it in the cart in the `add_to_cart` field of its frontmatter; add `&quantity=2` to a link to buy more than one, up to its `max_quantity` where it has one."
+msgstr "Tuotteen markdown-version frontmatterin `add_to_cart`-kentässä ovat linkit, jotka lisäävät tuotteen ostoskoriin; lisää linkkiin `&quantity=2` ostaaksesi useamman kappaleen, kuitenkin enintään `max_quantity`-kentän verran, jos tuotteella on sellainen."
+
+#. translators: %s: the store's Universal Commerce Protocol profile URL
+#: src/Integrations/WooCommerce.php:124
+#, php-format
+msgid "AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
+msgstr "Tekoälyavustajat voivat hakea tuotteita ja koota vierasostakorin [Universal Commerce Protocol -profiilin](%s) kautta; asiakas viimeistelee tilauksen tässä verkkokaupassa."
+
 #. translators: 1: number of products, 2: list of category links
-#: src/LlmsTxt/Catalogue.php:114
+#: src/LlmsTxt/Catalogue.php:121
 #, php-format
 msgid "The %1$s product is organised under %2$s."
 msgid_plural "The %1$s products are organised under %2$s."
@@ -48,104 +83,75 @@ msgstr[0] "%1$s tuote on jaoteltu luokkiin %2$s."
 msgstr[1] "%1$s tuotetta on jaoteltu luokkiin %2$s."
 
 #. translators: %s: language name
-#: src/LlmsTxt/Document.php:241
+#: src/LlmsTxt/Document.php:272
 #, php-format
 msgid "Written in %s."
 msgstr "Kieli: %s."
 
 #. translators: %s: list of language links
-#: src/LlmsTxt/Document.php:272
+#: src/LlmsTxt/Document.php:303
 #, php-format
 msgid "Also available in %s."
 msgstr "Saatavilla myös kielillä %s."
 
 #. translators: %s: URL suffix, e.g. `md/`
-#: src/LlmsTxt/Document.php:285
+#: src/LlmsTxt/Document.php:316
 #, php-format
 msgid "Every page is also available as markdown at its URL followed by `%s`."
 msgstr "Jokainen sivu on saatavilla myös markdown-muodossa, kun sivun osoitteeseen lisätään `%s`."
 
 #. translators: 1: site link, 2: language name
-#: src/LlmsTxt/Document.php:324
+#: src/LlmsTxt/Document.php:355
 #, php-format
 msgid "%1$s in %2$s"
 msgstr "%1$s (%2$s)"
 
 #. translators: %s: list of site links
-#: src/LlmsTxt/Document.php:328
+#: src/LlmsTxt/Document.php:359
 #, php-format
 msgid "Related sites: %s."
 msgstr "Muut sivustot: %s."
 
-#: src/LlmsTxt/Document.php:343
+#: src/LlmsTxt/Document.php:374
 msgid "Sitemap"
 msgstr "Sivukartta"
 
-#: src/LlmsTxt/Document.php:343
+#: src/LlmsTxt/Document.php:374
 msgid "Every indexable URL, split by content type."
 msgstr "Kaikki indeksoitavat osoitteet sisältötyypeittäin."
 
 #. translators: %s: form name
-#: src/Markdown/Converter.php:197
+#: src/Markdown/Converter.php:286
 #, php-format
 msgid "Form: %s"
 msgstr "Lomake: %s"
 
 #. translators: %s: form name
-#: src/Markdown/Converter.php:197
+#: src/Markdown/Converter.php:286
 msgid "Form"
 msgstr "Lomake"
 
 #. translators: %s: a link reading "the web page"
-#: src/Markdown/Converter.php:200
+#: src/Markdown/Converter.php:289
 #, php-format
 msgid "(fill it in on %s)"
 msgstr "(täytä se %s)"
 
-#: src/Markdown/Converter.php:203
+#: src/Markdown/Converter.php:292
 msgid "the web page"
 msgstr "verkkosivulla"
 
-#: src/Markdown/Converter.php:204
+#: src/Markdown/Converter.php:293
 msgid "Fields:"
 msgstr "Kentät:"
 
 #. translators: %s: title of an embedded map, video or app
-#: src/Markdown/Converter.php:238
+#: src/Markdown/Converter.php:327
 #, php-format
 msgid "Embedded: %s"
 msgstr "Upotettu: %s"
 
 #. translators: %s: title of an embedded map, video or app
-#: src/Markdown/Converter.php:238
+#: src/Markdown/Converter.php:327
 msgid "Embedded content"
 msgstr "Upotettu sisältö"
-
-#. Plugin Name of the plugin
-#: gds-llms.php
-msgid "LLMs"
-msgstr ""
-
-#. Plugin URI of the plugin
-#: gds-llms.php
-msgid "https://github.com/generoi/gds-llms"
-msgstr ""
-
-#. Description of the plugin
-#: gds-llms.php
-msgid "Serves /llms.txt and a markdown version of every page for language models"
-msgstr ""
-
-#. Author of the plugin
-#: gds-llms.php
-msgid "Genero"
-msgstr ""
-
-#. Author URI of the plugin
-#: gds-llms.php
-msgid "https://genero.fi/"
-msgstr ""
-
-#: src/Integrations/WooCommerce.php:100
-msgid "A product's markdown has the links that put it in the cart in the `add_to_cart` field of its frontmatter; add `&quantity=2` to a link to buy more than one, up to its `max_quantity` where it has one."
-msgstr "Tuotteen markdown-version frontmatterin `add_to_cart`-kentässä ovat linkit, jotka lisäävät tuotteen ostoskoriin; lisää linkkiin `&quantity=2` ostaaksesi useamman kappaleen, kuitenkin enintään `max_quantity`-kentän verran, jos tuotteella on sellainen."
