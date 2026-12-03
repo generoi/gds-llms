@@ -434,6 +434,8 @@ class ConverterTest extends WP_UnitTestCase
             .'<video src="blob:https://example.com/abc"></video>'
             .'<video src="javascript:alert(1)"></video>'
             .'<video aria-hidden="true" autoplay muted loop src="/app/uploads/bg.mp4"></video>'
+            .'<div class="wp-block-cover"><video class="wp-block-cover__video-background" autoplay="" muted="" loop="" playsinline="" src="/app/uploads/cover-bg.mp4"></video><div class="wp-block-cover__inner-container"><p>Hero</p></div></div>'
+            .'<video autoplay muted controls src="/app/uploads/promo.mp4"></video>'
         );
 
         $this->assertStringContainsString('[Video: intro.mp4](https://example.com/app/uploads/intro.mp4)', $markdown);
@@ -443,11 +445,40 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Video: Keynote](https://example.com/app/uploads/keynote%202026.mp4)', $markdown);
         $this->assertStringContainsString('[Video: my clip.mp4](https://example.com/app/uploads/my%20clip.mp4?v=2#t=10)', $markdown);
         $this->assertStringContainsString('[Video](https://example.com/stream/?id=1)', $markdown);
+        $this->assertStringContainsString('[Video: promo.mp4](https://example.com/app/uploads/promo.mp4)', $markdown);
+        $this->assertStringContainsString('Hero', $markdown);
         $this->assertStringNotContainsString('tour.webm', $markdown);
         $this->assertStringNotContainsString('Fallback text', $markdown);
         $this->assertStringNotContainsString('blob:', $markdown);
         $this->assertStringNotContainsString('javascript:', $markdown);
         $this->assertStringNotContainsString('bg.mp4', $markdown);
+        $this->assertStringNotContainsString('cover-bg.mp4', $markdown);
+    }
+
+    public function test_audio_becomes_links(): void
+    {
+        $markdown = $this->convert(
+            '<figure class="wp-block-audio"><audio controls src="https://example.com/app/uploads/episode.mp3"></audio><figcaption>Episode 1</figcaption></figure>'
+            .'<audio controls><source src="/app/uploads/podcast.mp3" type="audio/mpeg"><source src="/app/uploads/podcast.ogg" type="audio/ogg"></audio>'
+            .'<audio aria-label="Pronunciation" data-src="/app/uploads/word.mp3"></audio>'
+            .'<audio title="Interview clip"><source data-src="/app/uploads/clip%201.mp3"></audio>'
+            .'<h2 id="a-heading">Podcast</h2><audio aria-labelledby="a-heading" src="/app/uploads/ep.mp3"></audio>'
+            .'<audio src="https://example.com/stream/?id=1"></audio>'
+            .'<audio controls><p>Fallback audio text</p></audio>'
+            .'<audio src="blob:https://example.com/abc"></audio>'
+            .'<audio aria-hidden="true" src="/app/uploads/ambient.mp3"></audio>'
+        );
+
+        $this->assertStringContainsString("[Audio: episode.mp3](https://example.com/app/uploads/episode.mp3)\n\n*Episode 1*", $markdown);
+        $this->assertStringContainsString('[Audio: podcast.mp3](https://example.com/app/uploads/podcast.mp3)', $markdown);
+        $this->assertStringContainsString('[Audio: Pronunciation](https://example.com/app/uploads/word.mp3)', $markdown);
+        $this->assertStringContainsString('[Audio: Interview clip](https://example.com/app/uploads/clip%201.mp3)', $markdown);
+        $this->assertStringContainsString('[Audio: Podcast](https://example.com/app/uploads/ep.mp3)', $markdown);
+        $this->assertStringContainsString('[Audio](https://example.com/stream/?id=1)', $markdown);
+        $this->assertStringNotContainsString('podcast.ogg', $markdown);
+        $this->assertStringNotContainsString('Fallback audio text', $markdown);
+        $this->assertStringNotContainsString('blob:', $markdown);
+        $this->assertStringNotContainsString('ambient.mp3', $markdown);
     }
 
     public function test_decorative_and_unnamed_images_are_dropped(): void
