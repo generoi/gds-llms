@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Search;
 
 use GeneroWP\Llms\Integrations\Relevanssi;
+use GeneroWP\Llms\Integrations\WooCommerce;
 use WP_Post;
 use WP_Query;
 
@@ -83,7 +84,7 @@ class WooCommerceProvider extends WordPressProvider
             return 0;
         }
 
-        if (function_exists('wc_get_product_id_by_sku')) {
+        if (WooCommerce::isActive()) {
             return (int) wc_get_product_id_by_sku($sku);
         }
 

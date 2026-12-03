@@ -953,15 +953,19 @@ class Endpoint
     }
 
     /**
-     * Invalidate all object-cached search responses in O(1) by bumping the
-     * generation counter.
+     * Invalidate all object-cached search responses atomically in O(1) by
+     * incrementing the generation counter.
      */
     public static function bumpCacheGeneration(): int
     {
-        $next = self::cacheGeneration() + 1;
-        wp_cache_set('generation', $next, self::CACHE_GROUP);
+        $next = wp_cache_incr('generation', 1, self::CACHE_GROUP);
+        if (is_int($next) && $next > 0) {
+            return $next;
+        }
 
-        return $next;
+        wp_cache_set('generation', 2, self::CACHE_GROUP);
+
+        return 2;
     }
 
     public function scheduleCacheBumpForStatus(string $new, string $old, WP_Post $post): void

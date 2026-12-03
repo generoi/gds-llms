@@ -36,7 +36,7 @@ class RankMath
 
         $description = (string) get_post_meta($post->ID, 'rank_math_description', true);
 
-        return $description !== '' && method_exists(Helper::class, 'replace_vars') ? (string) Helper::replace_vars($description, $post) : $description;
+        return $description !== '' ? (string) Helper::replace_vars($description, $post) : '';
     }
 
     /**

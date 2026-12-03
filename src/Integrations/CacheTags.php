@@ -36,14 +36,12 @@ class CacheTags
     }
 
     /**
-     * The URL sage-cachetags stores the current page under. Releases up to
-     * v2.5.3 store the bare path; later ones the query string as well, sorted
-     * and without tracking parameters, so a purge by URL matches the cached
-     * variant.
+     * The URL sage-cachetags stores the current page under (including sorted
+     * query string without tracking parameters).
      */
     public static function currentUrl(string $fallback): string
     {
-        return class_exists(Util::class) ? Util::currentUrl() : $fallback;
+        return class_exists(SageCacheTags::class) ? Util::currentUrl() : $fallback;
     }
 
     /**
@@ -152,42 +150,27 @@ class CacheTags
     }
 
     /**
-     * Option tags, which sage-cachetags only has after v2.5.3.
-     *
      * @param  string[]  $options
      * @return array<mixed>
      */
     public static function options(array $options): array
     {
-        return method_exists(CoreTags::class, 'option') ? CoreTags::option($options) : [];
+        return class_exists(SageCacheTags::class) ? CoreTags::option($options) : [];
     }
 
     /**
-     * The tags cleared by any change to a post of these types, which
-     * sage-cachetags only has after v2.5.3; before it, by one being published
-     * or unpublished.
+     * The tags cleared by any change to a post of these types.
      *
      * @param  string[]  $postTypes
      * @return array<mixed>
      */
     public static function anyArchive(array $postTypes): array
     {
-        if (! class_exists(CoreTags::class)) {
-            return [];
-        }
-
-        return method_exists(CoreTags::class, 'anyArchive') ? CoreTags::anyArchive($postTypes) : CoreTags::archive($postTypes);
+        return class_exists(SageCacheTags::class) ? CoreTags::anyArchive($postTypes) : [];
     }
 
-    /**
-     * sage-cachetags' own verdict where it has one; it arrived after v2.5.3,
-     * which the fleet runs and which tags every request. Without it, the two
-     * cases that must never reach the edge.
-     */
     protected static function isCacheableRequest(): bool
     {
-        return method_exists(Util::class, 'isCacheableRequest')
-            ? Util::isCacheableRequest()
-            : ! is_user_logged_in() && ! is_preview();
+        return Util::isCacheableRequest();
     }
 }

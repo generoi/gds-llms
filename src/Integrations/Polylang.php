@@ -72,7 +72,7 @@ class Polylang
 
     public static function searchResult(Result $result, WP_Post $post): Result
     {
-        if (! self::isActive() || ! function_exists('pll_get_post_language')) {
+        if (! self::isActive()) {
             return $result;
         }
 

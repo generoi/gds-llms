@@ -27,8 +27,6 @@ class WooCommerce
         add_filter('posts_clauses', [self::class, 'applyLookupTableClauses'], 10, 2);
     }
 
-    protected static ?bool $lookupTableExists = null;
-
     /**
      * What can be put in the cart from the product's page, keyed by what tells
      * it apart: '' for a simple product, a variation's attributes, a grouped
@@ -195,7 +193,7 @@ class WooCommerce
      */
     public static function priceText(WP_Post $post): string
     {
-        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post))) {
+        if ($post->post_type !== 'product' || ! self::isActive() || ! ($product = wc_get_product($post))) {
             return '';
         }
 
@@ -229,7 +227,7 @@ class WooCommerce
      */
     public static function productDetails(string $content, WP_Post $post): string
     {
-        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post))) {
+        if ($post->post_type !== 'product' || ! self::isActive() || ! ($product = wc_get_product($post))) {
             return $content;
         }
 
@@ -265,7 +263,7 @@ class WooCommerce
      */
     public static function productMeta(WP_Post $post): string
     {
-        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post))) {
+        if ($post->post_type !== 'product' || ! self::isActive() || ! ($product = wc_get_product($post))) {
             return '';
         }
 
@@ -359,7 +357,7 @@ class WooCommerce
             apply: static function (array $args, mixed $value): array {
                 $sku = trim((string) $value);
 
-                if (function_exists('wc_get_product_id_by_sku')) {
+                if (self::isActive()) {
                     $exactId = wc_get_product_id_by_sku($sku);
                     if ($exactId > 0) {
                         return self::intersectPostIn($args, [$exactId]);
@@ -461,19 +459,6 @@ class WooCommerce
                     return self::addLookupConstraint($args, 'on_sale', $value);
                 }
 
-                if (function_exists('wc_get_product_ids_on_sale')) {
-                    $saleIds = array_values(array_filter(array_map('intval', wc_get_product_ids_on_sale())));
-                    if ($value) {
-                        return self::intersectPostIn($args, $saleIds !== [] ? $saleIds : [0]);
-                    }
-                    if ($saleIds !== []) {
-                        $notIn = isset($args['post__not_in']) && is_array($args['post__not_in']) ? $args['post__not_in'] : [];
-                        $args['post__not_in'] = array_values(array_unique([...$notIn, ...$saleIds]));
-                    }
-
-                    return $args;
-                }
-
                 $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
                 $metaQuery[] = $value
                     ? ['key' => '_sale_price', 'value' => 0, 'compare' => '>', 'type' => 'DECIMAL(10,2)']
@@ -496,7 +481,7 @@ class WooCommerce
                 description: 'Only featured products',
                 apply: static function (array $args, bool $value): array {
                     $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
-                    $termIds = function_exists('wc_get_product_visibility_term_ids') ? wc_get_product_visibility_term_ids() : [];
+                    $termIds = self::isActive() ? wc_get_product_visibility_term_ids() : [];
 
                     $taxQuery[] = isset($termIds['featured'])
                         ? [
@@ -585,7 +570,7 @@ class WooCommerce
      */
     public static function searchResult(Result $result, WP_Post $post): Result
     {
-        if ($post->post_type !== 'product' || ! function_exists('wc_get_product') || ! ($product = wc_get_product($post))) {
+        if ($post->post_type !== 'product' || ! self::isActive() || ! ($product = wc_get_product($post))) {
             return $result;
         }
 
@@ -612,7 +597,7 @@ class WooCommerce
     {
         $attributes = [];
 
-        if (function_exists('wc_get_attribute_taxonomies')) {
+        if (self::isActive()) {
             foreach (wc_get_attribute_taxonomies() as $attribute) {
                 $taxonomy = 'pa_'.$attribute->attribute_name;
                 if (taxonomy_exists($taxonomy)) {
@@ -738,17 +723,13 @@ class WooCommerce
 
     public static function hasLookupTable(): bool
     {
-        if (self::$lookupTableExists === null) {
-            if (! self::isActive()) {
-                return false;
-            }
-
-            global $wpdb;
-            $table = $wpdb->prefix.'wc_product_meta_lookup';
-            self::$lookupTableExists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
+        if (! self::isActive()) {
+            return false;
         }
 
-        return self::$lookupTableExists;
+        global $wpdb;
+
+        return in_array('wc_product_meta_lookup', $wpdb->tables, true);
     }
 
     /**
@@ -789,7 +770,7 @@ class WooCommerce
         }
 
         $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
-        $termIds = function_exists('wc_get_product_visibility_term_ids') ? wc_get_product_visibility_term_ids() : [];
+        $termIds = self::isActive() ? wc_get_product_visibility_term_ids() : [];
         $resolvedIds = [];
         foreach ($excludedNames as $name) {
             if (isset($termIds[$name])) {

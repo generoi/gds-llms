@@ -64,14 +64,9 @@ class Relevanssi
             return Format::truncate(Format::text($post->post_excerpt));
         }
 
-        if (function_exists('relevanssi_do_excerpt')) {
-            $excerpt = (string) relevanssi_do_excerpt($post, $query);
-            if ($excerpt !== '') {
-                return Format::truncate(Format::text($excerpt));
-            }
-        }
+        $excerpt = (string) relevanssi_do_excerpt($post, $query);
 
-        return null;
+        return $excerpt !== '' ? Format::truncate(Format::text($excerpt)) : null;
     }
 
     /**

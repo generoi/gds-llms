@@ -21,5 +21,10 @@ namespace RankMath {
         {
             return ! in_array($term->term_id, $GLOBALS['rank_math_noindex'] ?? [], true);
         }
+
+        public static function replace_vars(string $string, mixed $args = []): string
+        {
+            return $string;
+        }
     }
 }

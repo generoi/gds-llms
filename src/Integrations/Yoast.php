@@ -59,7 +59,7 @@ class Yoast
 
         $description = (string) get_post_meta($post->ID, '_yoast_wpseo_metadesc', true);
 
-        return $description !== '' && function_exists('wpseo_replace_vars') ? (string) wpseo_replace_vars($description, $post) : $description;
+        return $description !== '' ? (string) wpseo_replace_vars($description, $post) : '';
     }
 
     /**
