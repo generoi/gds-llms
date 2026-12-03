@@ -382,7 +382,7 @@ class Converter
             foreach (['src', 'data-src'] as $attribute) {
                 $src = trim((string) $element->getAttribute($attribute));
 
-                if ($src !== '' && ! str_starts_with($src, 'data:') && ! str_starts_with($src, 'blob:')) {
+                if ($src !== '' && ! preg_match('/^(about|blob|data|javascript):/i', $src)) {
                     return $src;
                 }
             }

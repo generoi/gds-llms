@@ -412,6 +412,7 @@ class ConverterTest extends WP_UnitTestCase
             .'<video src="https://example.com/stream/?id=1"></video>'
             .'<video controls><p>Fallback text</p></video>'
             .'<video src="blob:https://example.com/abc"></video>'
+            .'<video src="javascript:alert(1)"></video>'
             .'<video aria-hidden="true" autoplay muted loop src="/app/uploads/bg.mp4"></video>'
         );
 
@@ -425,6 +426,7 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringNotContainsString('tour.webm', $markdown);
         $this->assertStringNotContainsString('Fallback text', $markdown);
         $this->assertStringNotContainsString('blob:', $markdown);
+        $this->assertStringNotContainsString('javascript:', $markdown);
         $this->assertStringNotContainsString('bg.mp4', $markdown);
     }
 
