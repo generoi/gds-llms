@@ -115,13 +115,24 @@ class Polylang
     }
 
     /**
-     * Polylang's language slugs, none without it.
+     * Active Polylang language slugs, none without it.
      *
      * @return string[]
      */
     public static function slugs(): array
     {
-        return self::isActive() ? (pll_languages_list() ?: []) : [];
+        if (! self::isActive()) {
+            return [];
+        }
+
+        if (function_exists('PLL') && isset(PLL()->model)) {
+            return array_map(
+                static fn (\PLL_Language $language): string => (string) $language->slug,
+                self::activeLanguages(),
+            );
+        }
+
+        return pll_languages_list() ?: [];
     }
 
     /**
@@ -212,13 +223,34 @@ class Polylang
         }
 
         $html = '';
-        foreach (PLL()->model->get_languages_list() as $language) {
+        foreach (self::activeLanguages() as $language) {
             if ($language->slug !== self::current() && ($url = PLL()->links->get_translation_url($language))) {
                 $html .= sprintf('<link rel="alternate" hreflang="%s" href="%s">', esc_attr(str_replace('_', '-', $language->locale)), esc_url($url));
             }
         }
 
         return $html;
+    }
+
+    /**
+     * Active Polylang languages, excluding ones deactivated in Polylang Pro.
+     *
+     * Polylang Pro's PLL_Active_Languages only filters deactivated languages
+     * out for users who cannot edit posts, so WP-CLI and logged-in editors
+     * still receive them from pll_languages_list() and get_languages_list().
+     *
+     * @return \PLL_Language[]
+     */
+    protected static function activeLanguages(): array
+    {
+        if (! self::isActive() || ! function_exists('PLL') || ! isset(PLL()->model)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            PLL()->model->get_languages_list(),
+            static fn (\PLL_Language $language): bool => ! empty($language->active),
+        ));
     }
 
     protected static function language(string $language): \PLL_Language|false
