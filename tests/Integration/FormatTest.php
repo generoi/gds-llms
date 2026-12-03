@@ -15,6 +15,11 @@ class FormatTest extends WP_UnitTestCase
         $this->assertSame('Tom & Jerry — together', Format::text("<p>Tom &amp; Jerry\n\u{00A0}&mdash; together</p>"));
     }
 
+    public function test_text_turns_line_breaks_into_spaces(): void
+    {
+        $this->assertSame('Lively Discussion at Our Construction Law Event', Format::text('Lively Discussion at Our<br>Construction<br />Law<BR class="x">Event'));
+    }
+
     public function test_link_label_escapes_only_square_brackets(): void
     {
         $this->assertSame('Pumps \[new\] & more.', Format::linkLabel('Pumps [new] & more.'));

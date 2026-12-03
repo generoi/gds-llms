@@ -87,7 +87,7 @@ class ContentSource implements Source
         // that the theme never shows; visitors see the document's title.
         $title = $this->isFrontPage()
             ? (Format::text($seo['title'] ?? '') ?: get_bloginfo('name'))
-            : get_the_title($post);
+            : Format::text(get_the_title($post));
 
         $head = sprintf('<title>%s</title>', esc_html($title));
         $head .= sprintf('<link rel="canonical" href="%s">', esc_url($this->url()));
