@@ -455,8 +455,8 @@ class Converter
     /**
      * A `<video>` or `<audio>` cannot play in markdown, so link its file as
      * iframes are linked. Decorative background videos — marked
-     * `aria-hidden="true"` (already dropped above) or `autoplay` + `muted`
-     * without `controls`, as in `core/cover` — are dropped.
+     * `aria-hidden="true"` (already dropped above) or unnamed `autoplay` +
+     * `muted` without `controls`, as in `core/cover` — are dropped.
      */
     protected function replaceMedia(Element $main): void
     {
@@ -465,9 +465,12 @@ class Converter
                 continue;
             }
 
-            $isAudio = strtolower($media->tagName) === 'audio';
+            $isAudio = $media->localName === 'audio';
+            $explicitName = Format::text($media->getAttribute('aria-label'))
+                ?: Format::text(Html::referenced($this->doc, (string) $media->getAttribute('aria-labelledby'))?->textContent)
+                ?: Format::text($media->getAttribute('title'));
 
-            if (! $isAudio && $media->hasAttribute('autoplay') && $media->hasAttribute('muted') && ! $media->hasAttribute('controls')) {
+            if (! $isAudio && $explicitName === '' && $media->hasAttribute('autoplay') && $media->hasAttribute('muted') && ! $media->hasAttribute('controls')) {
                 $media->remove();
 
                 continue;
@@ -482,10 +485,7 @@ class Converter
             }
 
             $url = $this->absolute($src);
-            $name = Format::text($media->getAttribute('aria-label'))
-                ?: Format::text(Html::referenced($this->doc, (string) $media->getAttribute('aria-labelledby'))?->textContent)
-                ?: Format::text($media->getAttribute('title'))
-                ?: $this->fileName($url);
+            $name = $explicitName ?: $this->fileName($url);
 
             $link = $this->doc->createElement('a');
             $link->setAttribute('href', $url);

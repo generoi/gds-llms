@@ -435,6 +435,7 @@ class ConverterTest extends WP_UnitTestCase
             .'<video src="javascript:alert(1)"></video>'
             .'<video aria-hidden="true" autoplay muted loop src="/app/uploads/bg.mp4"></video>'
             .'<div class="wp-block-cover"><video class="wp-block-cover__video-background" autoplay="" muted="" loop="" playsinline="" src="/app/uploads/cover-bg.mp4"></video><div class="wp-block-cover__inner-container"><p>Hero</p></div></div>'
+            .'<video autoplay muted aria-label="Assembly animation" src="/app/uploads/assembly.mp4"></video>'
             .'<video autoplay muted controls src="/app/uploads/promo.mp4"></video>'
         );
 
@@ -445,6 +446,7 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Video: Keynote](https://example.com/app/uploads/keynote%202026.mp4)', $markdown);
         $this->assertStringContainsString('[Video: my clip.mp4](https://example.com/app/uploads/my%20clip.mp4?v=2#t=10)', $markdown);
         $this->assertStringContainsString('[Video](https://example.com/stream/?id=1)', $markdown);
+        $this->assertStringContainsString('[Video: Assembly animation](https://example.com/app/uploads/assembly.mp4)', $markdown);
         $this->assertStringContainsString('[Video: promo.mp4](https://example.com/app/uploads/promo.mp4)', $markdown);
         $this->assertStringContainsString('Hero', $markdown);
         $this->assertStringNotContainsString('tour.webm', $markdown);
