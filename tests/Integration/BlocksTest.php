@@ -26,7 +26,7 @@ class BlocksTest extends WP_UnitTestCase
 
     public function tear_down(): void
     {
-        remove_filter('pre_render_block', [Blocks::class, 'skipExcluded'], 10);
+        remove_filter('pre_render_block', [Blocks::class, 'skipExcluded'], Blocks::PRIORITY);
 
         $registry = WP_Block_Type_Registry::get_instance();
         foreach ($this->registeredBlocks as $name) {
@@ -171,11 +171,11 @@ class BlocksTest extends WP_UnitTestCase
         ]);
 
         $override = fn (?string $preRender): string => '<p>Custom override</p>';
-        add_filter('pre_render_block', $override, 5);
+        add_filter('pre_render_block', $override);
 
         $rendered = Blocks::whileRendering(fn (): string => do_blocks('<!-- wp:test/share /-->'));
 
-        remove_filter('pre_render_block', $override, 5);
+        remove_filter('pre_render_block', $override);
 
         $this->assertSame('<p>Custom override</p>', $rendered);
     }

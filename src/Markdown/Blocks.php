@@ -14,9 +14,16 @@ use WP_Block_Type_Registry;
  */
 class Blocks
 {
+    /**
+     * After core's priority-10 `_wp_add_block_level_preset_styles` (which
+     * returns `null` rather than `$pre_render`) and default priority-10
+     * overrides, so prior `pre_render_block` short-circuits stay intact.
+     */
+    public const PRIORITY = 20;
+
     public static function register(): void
     {
-        add_filter('pre_render_block', [self::class, 'skipExcluded'], 10, 2);
+        add_filter('pre_render_block', [self::class, 'skipExcluded'], self::PRIORITY, 2);
     }
 
     /**
@@ -39,7 +46,7 @@ class Blocks
             return $callback();
         } finally {
             if (! $registered) {
-                remove_filter('pre_render_block', [self::class, 'skipExcluded'], 10);
+                remove_filter('pre_render_block', [self::class, 'skipExcluded'], self::PRIORITY);
             }
         }
     }
