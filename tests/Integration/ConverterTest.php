@@ -487,6 +487,65 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('| kPa<br>mbar |', $this->convert('<table><tr><th>Unit</th></tr><tr><td><p>kPa</p><p>mbar</p></td></tr></table>'));
     }
 
+    public function test_sortable_table_headers_keep_their_text_and_filter_rows_are_dropped(): void
+    {
+        $markdown = $this->convert(
+            '<table>'
+            .'<thead>'
+            .'<tr>'
+            .'<th aria-sort="none"><button type="button">ID <span aria-hidden="true"></span></button></th>'
+            .'<th aria-sort="none"><button type="button">kVA <span aria-hidden="true"></span></button></th>'
+            .'<th>Notes <button type="button">Info</button></th>'
+            .'</tr>'
+            .'<tr><td><input type="text" aria-label="Filter by ID"></td><td></td><td></td></tr>'
+            .'</thead>'
+            .'<tbody><tr><td><a href="/products/x/">X-1</a></td><td>250</td><td>Stock</td></tr></tbody>'
+            .'</table>'
+        );
+
+        $this->assertStringContainsString(implode("\n", [
+            '| ID | kVA | Notes |',
+            '|---|---|---|',
+            '| [X-1](https://example.com/products/x/) | 250 | Stock |',
+        ]), $markdown);
+        $this->assertStringNotContainsString('Info', $markdown);
+    }
+
+    public function test_spanning_table_cells_keep_their_columns(): void
+    {
+        $markdown = $this->convert(
+            '<table>'
+            .'<thead><tr><th colspan="2">Overview</th></tr></thead>'
+            .'<tbody><tr><td>Voltage</td><td>10 kV</td></tr></tbody>'
+            .'<thead><tr><th colspan="2">Mechanical</th></tr></thead>'
+            .'<tbody><tr><td>Weight</td><td>500 kg</td></tr></tbody>'
+            .'</table>'
+        );
+
+        $this->assertStringContainsString(implode("\n", [
+            '| Overview |  |',
+            '|---|---|',
+            '| Voltage | 10 kV |',
+            '| Mechanical |  |',
+            '| Weight | 500 kg |',
+        ]), $markdown);
+    }
+
+    public function test_carousel_icon_slots_are_dropped(): void
+    {
+        $markdown = $this->convert(
+            '<gds-carousel aria-label="Carousel">'
+            .'<div>Slide one</div>'
+            .'<span slot="icon-prev"><svg></svg><span class="sr-only">Previous slide</span></span>'
+            .'<span slot="icon-next"><svg></svg><span class="sr-only">Next slide</span></span>'
+            .'</gds-carousel>'
+        );
+
+        $this->assertStringContainsString('Slide one', $markdown);
+        $this->assertStringNotContainsString('Previous slide', $markdown);
+        $this->assertStringNotContainsString('Next slide', $markdown);
+    }
+
     public function test_soft_hyphens_are_dropped(): void
     {
         $this->assertStringContainsString('calibration certificates', $this->convert("<p>calibration cer\u{00AD}ti\u{00AD}fic\u{00AD}ates</p>"));

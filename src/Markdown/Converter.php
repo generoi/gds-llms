@@ -137,9 +137,10 @@ class Converter
          */
         do_action('gds/llms/markdown_dom', $main);
 
-        Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"]');
+        Html::remove($main, 'script, style, noscript, template, svg, canvas, nav, [aria-hidden="true"], form[role="search"], gds-carousel > [slot^="icon-"]');
         $this->joinHeadingLines($main);
         $this->labelTabPanels($main);
+        $this->unwrapTableHeaderButtons($main);
         $this->replaceDisclosureButtons($main);
         Html::remove($main, 'button');
         $this->describeForms($main);
@@ -149,6 +150,7 @@ class Converter
         $this->cleanImages($main);
         $this->cleanLinks($main);
         $this->removeEmptyListItems($main);
+        $this->cleanTables($main);
         $this->trimLineStarts($main);
         $this->keepCellLineBreaks($main);
 
@@ -253,6 +255,31 @@ class Converter
         }
 
         Html::remove($main, '[role="tablist"]');
+    }
+
+    /**
+     * A sortable column header puts its label inside a `<button>` so the header
+     * itself is clickable; when that button is the cell's only text, unwrap it
+     * before buttons are stripped so the column keeps its name.
+     */
+    protected function unwrapTableHeaderButtons(Element $main): void
+    {
+        foreach ($main->querySelectorAll('th') as $cell) {
+            $buttons = $cell->querySelectorAll('button');
+            if ($buttons->length !== 1) {
+                continue;
+            }
+
+            $button = $cell->querySelector('button');
+            if (! $button || $button->closest('th') !== $cell) {
+                continue;
+            }
+
+            $label = Format::text($button->textContent);
+            if ($label !== '' && Format::text($cell->textContent) === $label) {
+                Html::unwrap($button);
+            }
+        }
     }
 
     /**
@@ -472,6 +499,42 @@ class Converter
             if (! $list->firstElementChild) {
                 $list->remove();
             }
+        }
+    }
+
+    /**
+     * A table row left with nothing to announce -- a filter row whose inputs
+     * were removed above -- becomes an empty markdown row, and a spanning cell
+     * (`colspan`) leaves the delimiter row too narrow for the columns beneath
+     * it, which makes GFM drop the remaining cells.
+     */
+    protected function cleanTables(Element $main): void
+    {
+        foreach ($main->querySelectorAll('tr') as $row) {
+            if ($row->parentNode && Format::text($row->textContent) === '' && ! $row->querySelector('img')) {
+                $row->remove();
+            }
+        }
+
+        foreach ($main->querySelectorAll('table') as $table) {
+            if ($table->parentNode && ! $table->querySelector('tr')) {
+                $table->remove();
+            }
+        }
+
+        foreach ($main->querySelectorAll('th[colspan], td[colspan]') as $cell) {
+            $span = (int) $cell->getAttribute('colspan');
+            $cell->removeAttribute('colspan');
+
+            if ($span <= 1) {
+                continue;
+            }
+
+            $padding = [];
+            for ($i = 1; $i < $span; $i++) {
+                $padding[] = $this->doc->createElement($cell->localName);
+            }
+            $cell->after(...$padding);
         }
     }
 
