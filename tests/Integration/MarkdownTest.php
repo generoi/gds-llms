@@ -274,6 +274,9 @@ class MarkdownTest extends WP_UnitTestCase
             $markdown->filterCanonicalRedirect('https://example.org/new-post/md/', 'https://example.org/old-post/'),
         );
         $this->assertFalse(
+            $markdown->filterCanonicalRedirect('https://example.org/about/md/', 'https://example.org/about/md/'),
+        );
+        $this->assertFalse(
             $markdown->filterCanonicalRedirect('https://example.org/uploads/file.pdf', 'https://example.org/old-post/'),
         );
         $this->assertFalse(

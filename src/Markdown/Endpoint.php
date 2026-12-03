@@ -204,10 +204,12 @@ class Endpoint
 
         // WordPress calls redirect_canonical($redirect_url, false) a second
         // time to guard against chained redirects; on that call $requestedUrl
-        // is already the markdown URL we returned.
+        // is already the markdown URL we returned. Normalize both sides so a
+        // filter returning the same markdown URL also cancels cleanly.
+        $targetHtmlPath = self::htmlPath($targetPath) ?? $targetPath;
         $requestedHtmlPath = self::htmlPath($requestedPath) ?? $requestedPath;
 
-        return (rtrim($targetPath, '/') ?: '/') === (rtrim($requestedHtmlPath, '/') ?: '/');
+        return (rtrim($targetHtmlPath, '/') ?: '/') === (rtrim($requestedHtmlPath, '/') ?: '/');
     }
 
     protected static function markdownRedirectUrl(string $redirectUrl): string
