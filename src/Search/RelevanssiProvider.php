@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Search;
 
 use GeneroWP\Llms\Integrations\Relevanssi;
+use stdClass;
 use WP_Post;
 use WP_Query;
 
@@ -28,8 +29,36 @@ class RelevanssiProvider extends WordPressProvider
         $query = new WP_Query;
         $query->parse_query($args);
         Relevanssi::query($query);
+        $query->posts = array_values(array_filter(array_map([self::class, 'hydratePost'], $query->posts)));
 
         return $query;
+    }
+
+    /**
+     * Relevanssi's `relevanssi_populate_array()` bulk-loads matching rows via
+     * `$wpdb->get_results()`, leaving `$query->posts` holding `stdClass` rows
+     * instead of `WP_Post` instances. Wrap real posts in `WP_Post` (keeping
+     * Relevanssi's `relevanssi_excerpt`, `relevance_score` and `post_excerpt`)
+     * and skip Relevanssi Premium's synthetic user/term/post-type archive rows.
+     */
+    protected static function hydratePost(mixed $post): ?WP_Post
+    {
+        if ($post instanceof WP_Post) {
+            return $post;
+        }
+
+        if (! $post instanceof stdClass || ! isset($post->ID) || (int) $post->ID <= 0) {
+            return null;
+        }
+
+        if (isset($post->user_id) || isset($post->term_id) || isset($post->post_type_id)) {
+            return null;
+        }
+
+        $hydrated = new WP_Post($post);
+        $hydrated->ID = (int) $hydrated->ID;
+
+        return $hydrated;
     }
 
     protected function toResult(WP_Post $post, Request $request): Result

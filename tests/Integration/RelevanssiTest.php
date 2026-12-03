@@ -105,4 +105,55 @@ class RelevanssiTest extends WP_UnitTestCase
         $this->assertSame(200, $response['status']);
         $this->assertSame([$page], wp_list_pluck($response['posts'], 'ID'));
     }
+
+    /**
+     * Relevanssi's `relevanssi_populate_array()` caches rows from `$wpdb->get_results()`
+     * as `stdClass` (with string IDs), and Relevanssi Premium can also emit synthetic
+     * `stdClass` entries for users, terms and post type archives.
+     */
+    public function test_stdclass_post_rows_from_relevanssi_are_hydrated_and_synthetic_rows_skipped(): void
+    {
+        $post = self::factory()->post->create_and_get([
+            'post_title' => 'Polpa',
+            'post_excerpt' => '',
+            'post_content' => '<p>Finely chopped Italian tomatoes.</p>',
+        ]);
+
+        $rawRow = (object) $post->to_array();
+        $rawRow->ID = (string) $post->ID;
+        $rawRow->relevanssi_excerpt = '<mark>Tomatoes</mark> from Parma.';
+        $rawRow->relevance_score = 19.25;
+
+        $syntheticTerm = (object) [
+            'ID' => -1,
+            'term_id' => 5,
+            'post_type' => 'category',
+            'post_title' => 'Tomatoes',
+            'post_status' => 'publish',
+        ];
+        $syntheticUser = (object) [
+            'ID' => 7,
+            'user_id' => 7,
+            'post_type' => 'user',
+            'post_title' => 'Chef',
+            'post_status' => 'publish',
+        ];
+
+        $GLOBALS['relevanssi_do_query'] = function (WP_Query $query) use ($rawRow, $syntheticTerm, $syntheticUser) {
+            $query->posts = [$rawRow, $syntheticTerm, $syntheticUser];
+            $query->found_posts = 3;
+            $query->post_count = 3;
+
+            return $query->posts;
+        };
+
+        $response = (new Search)->response('tomato');
+
+        $this->assertSame(200, $response['status']);
+        $this->assertSame([$post->ID], wp_list_pluck($response['posts'], 'ID'));
+        $this->assertStringContainsString('[Polpa]('.get_permalink($post).')', $response['body']);
+        $this->assertStringContainsString('Tomatoes from Parma.', $response['body']);
+        $this->assertSame(19.25, $response['response']->results[0]->score);
+        $this->assertStringNotContainsString('Chef', $response['body']);
+    }
 }
