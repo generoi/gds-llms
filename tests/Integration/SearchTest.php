@@ -966,4 +966,44 @@ class SearchTest extends WP_UnitTestCase
         remove_filter('gds/llms/markdown_available', '__return_false');
         remove_action('template_redirect', [$search, 'send'], PHP_INT_MAX);
     }
+
+    public function test_taxonomy_filter_supports_not_in_exclusion_operator(): void
+    {
+        register_taxonomy('allergen', ['post'], ['public' => true, 'label' => 'Allergens']);
+
+        $filterHook = static function (array $filters): array {
+            $filters[] = Filter::taxonomy(
+                taxonomy: 'allergen',
+                param: 'exclude_allergen',
+                label: 'Allergens',
+                operator: 'NOT IN',
+            );
+
+            return $filters;
+        };
+        add_filter('gds/llms/search_filters', $filterHook);
+
+        try {
+            $milk = wp_insert_term('Milk', 'allergen', ['slug' => 'milk']);
+            $milkId = is_array($milk) ? (int) $milk['term_id'] : 0;
+
+            $dairyFree = self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Oat bread']);
+            $withMilk = self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Cream soup']);
+            wp_set_object_terms($withMilk, [$milkId], 'allergen');
+
+            $usage = (new Search)->handle([]);
+            $this->assertSame(400, $usage['status']);
+            $this->assertStringContainsString('`exclude_allergen`: Exclude by allergens slug', $usage['body']);
+            $this->assertStringContainsString('e.g. `milk`', $usage['body']);
+
+            $response = (new Search)->handle(['exclude_allergen' => 'milk']);
+            $this->assertSame(200, $response['status']);
+            $ids = wp_list_pluck($response['posts'], 'ID');
+            $this->assertContains($dairyFree, $ids);
+            $this->assertNotContains($withMilk, $ids);
+        } finally {
+            remove_filter('gds/llms/search_filters', $filterHook);
+            unregister_taxonomy('allergen');
+        }
+    }
 }

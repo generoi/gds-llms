@@ -7,6 +7,9 @@ use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\Listings;
 use GeneroWP\Llms\Search\Endpoint as Search;
 use GeneroWP\Llms\Search\FacetWPProvider;
+use GeneroWP\Llms\Search\Filter;
+use GeneroWP\Llms\Search\RouterProvider;
+use GeneroWP\Llms\Search\WordPressProvider;
 use WP_Query;
 use WP_UnitTestCase;
 
@@ -301,5 +304,125 @@ class FacetWPTest extends WP_UnitTestCase
         $this->assertStringContainsString('**Industries:**', $response['body']);
         $this->assertStringContainsString('[Health (6)](', $response['body']);
         $this->assertStringContainsString('industry=food', $response['body']);
+    }
+
+    public function test_facetwp_search_provider_derives_taxonomy_filters_and_post_type_scope_for_router(): void
+    {
+        $this->set_permalink_structure('/%postname%/');
+        register_post_type('case', ['public' => true, 'label' => 'Cases']);
+        register_taxonomy('industry', ['case'], ['public' => true, 'label' => 'Industries']);
+
+        try {
+            $term = wp_insert_term('Automotive', 'industry', ['slug' => 'automotive']);
+            $termId = is_array($term) ? (int) $term['term_id'] : 0;
+            $case = self::factory()->post->create_and_get(['post_type' => 'case', 'post_title' => 'Auto Case']);
+            wp_set_object_terms($case->ID, [$termId], 'industry');
+
+            FWP()->helper->facets = [
+                'industries' => ['type' => 'dropdown', 'label' => 'Industries', 'source' => 'tax/industry'],
+                'price' => ['type' => 'slider', 'label' => 'Price', 'source' => 'cf/_price'],
+            ];
+
+            $query = new WP_Query;
+            $query->posts = [$case];
+            $query->found_posts = 1;
+            FWP()->facet->query = $query;
+            FWP()->facet->output = [
+                'facets' => [
+                    'industries' => '<select class="facetwp-dropdown"><option value="automotive">Automotive (1)</option></select>',
+                ],
+                'settings' => [
+                    'labels' => ['industries' => 'Industries'],
+                    'pager' => ['page' => 1, 'total_rows' => 1, 'total_pages' => 1],
+                ],
+            ];
+
+            $facetProvider = FacetWPProvider::make(
+                facets: ['industries', 'price'],
+                queryArgs: ['post_type' => 'case'],
+                paramMap: ['industry' => 'industries'],
+            );
+
+            $filters = $facetProvider->filters();
+            $this->assertCount(2, $filters);
+            $this->assertInstanceOf(Filter::class, $filters[0]);
+            $this->assertSame(Filter::TYPE_TAXONOMY, $filters[0]->type);
+            $this->assertSame('industry', $filters[0]->taxonomy);
+            $this->assertSame(['case'], $filters[0]->postTypes());
+            $this->assertSame(['case'], $filters[1]->postTypes());
+
+            $router = new RouterProvider(
+                default: new WordPressProvider,
+                byType: ['case' => $facetProvider],
+            );
+
+            // Empty query usage doc shows real taxonomy term hints and `case` scope without duplicating filters.
+            $usage = (new Search)->handle([], $router);
+            $this->assertSame(400, $usage['status']);
+            $this->assertStringContainsString('`industry`:', $usage['body']);
+            $this->assertStringContainsString('e.g. `automotive`', $usage['body']);
+            $this->assertStringContainsString('— `case`', $usage['body']);
+
+            // Querying by `industry` alone infers `case` and routes to FacetWPProvider.
+            $response = (new Search)->handle(['industry' => 'automotive'], $router);
+            $this->assertSame(200, $response['status']);
+            $this->assertNotNull(FWP()->facet->lastParams);
+            $this->assertStringContainsString('[Auto Case]('.get_permalink($case).')', $response['body']);
+            $this->assertStringContainsString('## Refine search', $response['body']);
+        } finally {
+            unregister_taxonomy('industry');
+            unregister_post_type('case');
+        }
+    }
+
+    public function test_facetwp_search_provider_preserves_lang_over_facetwp_i18n_preloader(): void
+    {
+        $post = self::factory()->post->create_and_get(['post_title' => 'Svenskt recept']);
+        FWP()->helper->facets = [
+            'industries' => ['type' => 'dropdown', 'label' => 'Industries'],
+        ];
+        $query = new WP_Query;
+        $query->posts = [$post];
+        $query->found_posts = 1;
+        FWP()->facet->query = $query;
+        FWP()->facet->output = [
+            'facets' => [],
+            'settings' => [
+                'labels' => [],
+                'pager' => ['page' => 1, 'total_rows' => 1, 'total_pages' => 1],
+            ],
+        ];
+
+        // Simulate FWP_i18n_Polylang::support_preloader() forcing default language 'fi' on priority 10.
+        $preloader = static function (array $params): array {
+            if (! empty($params['is_preload'])) {
+                $params['http_params']['lang'] = 'fi';
+            }
+
+            return $params;
+        };
+        $langFilter = static function (array $filters): array {
+            $filters[] = Filter::enum(name: 'lang', label: 'Language', values: ['fi', 'sv', 'en']);
+
+            return $filters;
+        };
+
+        add_filter('facetwp_render_params', $preloader, 10);
+        add_filter('gds/llms/search_filters', $langFilter, 10);
+
+        try {
+            $provider = FacetWPProvider::make(facets: ['industries'], queryArgs: ['post_type' => 'post']);
+
+            // Explicit &lang=sv overrides the preloader's default 'fi'.
+            (new Search)->handle(['q' => 'recept', 'lang' => 'sv'], $provider);
+            $this->assertSame('sv', FWP()->facet->lastParams['http_params']['lang'] ?? null);
+
+            // Omitting lang removes http_params['lang'] so all-language search is not restricted to 'fi'.
+            (new Search)->handle(['q' => 'recept'], $provider);
+            $this->assertArrayNotHasKey('lang', FWP()->facet->lastParams['http_params']);
+        } finally {
+            remove_filter('facetwp_render_params', $preloader, 10);
+            remove_filter('gds/llms/search_filters', $langFilter, 10);
+        }
     }
 }
