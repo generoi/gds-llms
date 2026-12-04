@@ -24,9 +24,14 @@ class Listings
     public const PER_PAGE = 100;
 
     /**
-     * The query var holding the size an archive's first page is re-run with.
+     * The archive query currently being re-run to fetch all results at once,
+     * and the page size to apply on that re-run. Tracked out-of-band instead of
+     * as a query var so `$query->query` stays untouched during `parse_query`
+     * (front-page, WooCommerce shop, and Polylang home checks inspect its keys).
      */
-    protected const WHOLE = 'gds_llms_whole';
+    protected ?WP_Query $rerunningQuery = null;
+
+    protected int $rerunningWhole = 0;
 
     /**
      * On wp_loaded: FacetWP builds FWP()->request on init, and the queries
@@ -52,8 +57,8 @@ class Listings
         if ($archive) {
             // The re-run of a first page that fits: after the site's own
             // pre_get_posts, which may set its size again.
-            if ($whole = (int) $query->get(self::WHOLE)) {
-                $query->set('posts_per_page', $whole);
+            if ($this->rerunningQuery === $query && $this->rerunningWhole > 0) {
+                $query->set('posts_per_page', $this->rerunningWhole);
             } elseif ((int) $query->get('paged') <= 1) {
                 $this->wholeIfItFits($query, $size);
             }
@@ -89,12 +94,14 @@ class Listings
             // (e.g. WC_Query::pre_get_posts()) do not see vars mutated by the
             // first pass, such as an associative orderby array or appended
             // meta/tax queries.
-            $original = $query->query;
+            $this->rerunningQuery = $query;
+            $this->rerunningWhole = $whole;
 
             try {
-                return $query->query(array_merge($original, [self::WHOLE => $whole]));
+                return $query->query($query->query);
             } finally {
-                $query->query = $original;
+                $this->rerunningQuery = null;
+                $this->rerunningWhole = 0;
             }
         };
 

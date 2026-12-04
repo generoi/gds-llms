@@ -159,7 +159,38 @@ class ListingsTest extends WP_UnitTestCase
             wp_list_pluck($GLOBALS['wp_query']->posts, 'post_title'),
         );
         $this->assertSame(1, (int) $GLOBALS['wp_query']->max_num_pages);
-        $this->assertArrayNotHasKey('gds_llms_whole', $GLOBALS['wp_query']->query);
+    }
+
+    /**
+     * Re-running an archive must not inject extra keys into $query->query
+     * during parse_query, which would break core's page_on_front, WooCommerce's
+     * front-page shop, and Polylang's home-page checks.
+     */
+    public function test_rerunning_the_blog_home_adds_no_keys_to_query_during_parse_query(): void
+    {
+        $this->posts(5);
+        $this->listings->register();
+
+        $parseQueries = [];
+        $capture = static function (\WP_Query $query) use (&$parseQueries): void {
+            if ($query->is_main_query()) {
+                $parseQueries[] = $query->query;
+            }
+        };
+
+        add_action('parse_query', $capture);
+        try {
+            $this->go_to(home_url('/'));
+        } finally {
+            remove_action('parse_query', $capture);
+        }
+
+        $this->assertCount(2, $parseQueries);
+        $this->assertSame($parseQueries[0], $parseQueries[1]);
+        $this->assertSame([], $parseQueries[1]);
+        $this->assertTrue($GLOBALS['wp_query']->is_home());
+        $this->assertCount(5, $GLOBALS['wp_query']->posts);
+        $this->assertSame(1, (int) $GLOBALS['wp_query']->max_num_pages);
     }
 
     public function test_page_two_of_an_archive_that_fits_still_exists(): void
