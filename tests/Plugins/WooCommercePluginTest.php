@@ -5,6 +5,7 @@ namespace GeneroWP\Llms\Tests\Plugins;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Markdown\ContentSource;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use GeneroWP\Llms\Markdown\Listings;
 use GeneroWP\Llms\Search\Endpoint as Search;
 
 class WooCommercePluginTest extends PluginTestCase
@@ -78,5 +79,48 @@ class WooCommercePluginTest extends PluginTestCase
 
         $bySku = (new Search)->response('', '', ['type' => 'product', 'sku' => 'PMP-900']);
         $this->assertSame([$expensiveId], wp_list_pluck($bySku['posts'], 'ID'));
+    }
+
+    public function test_real_woocommerce_product_category_archive_comes_whole_with_associative_orderby(): void
+    {
+        $term = self::factory()->term->create(['taxonomy' => 'product_cat', 'name' => 'Roof Fans']);
+        $this->assertIsInt($term);
+
+        foreach (['Charlie Fan', 'Alpha Fan', 'Delta Fan', 'Bravo Fan'] as $name) {
+            $product = new \WC_Product_Simple;
+            $product->set_name($name);
+            $product->set_status('publish');
+            $product->set_regular_price('100');
+            $product->set_category_ids([$term]);
+            $product->save();
+        }
+
+        $listings = new Listings;
+        $listings->register();
+        $perPage = static fn (): int => 2;
+        $theme = static function (\WP_Query $query): void {
+            if ($query->is_main_query() && $query->is_tax('product_cat')) {
+                $query->set('orderby', ['title' => 'asc', 'date' => 'desc']);
+            }
+        };
+
+        add_filter('loop_shop_per_page', $perPage);
+        add_action('pre_get_posts', $theme, 20);
+        try {
+            $url = get_term_link($term, 'product_cat');
+            $this->assertIsString($url);
+            $this->go_to($url);
+        } finally {
+            remove_filter('loop_shop_per_page', $perPage);
+            remove_action('pre_get_posts', $theme, 20);
+            remove_action('pre_get_posts', [$listings, 'expandQuery']);
+            remove_filter('render_block_data', [$listings, 'expandQueryBlock']);
+        }
+
+        $this->assertSame(
+            ['Alpha Fan', 'Bravo Fan', 'Charlie Fan', 'Delta Fan'],
+            wp_list_pluck($GLOBALS['wp_query']->posts, 'post_title'),
+        );
+        $this->assertSame(1, (int) $GLOBALS['wp_query']->max_num_pages);
     }
 }
