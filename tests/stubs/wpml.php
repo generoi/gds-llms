@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The slice of WPML (SitePress) that Integrations\Wpml reads:
+ * The slice of WPML (SitePress) that Languages\WpmlProvider reads:
  * languages from $GLOBALS['wpml_languages'], hidden language codes from
  * $GLOBALS['wpml_hidden_languages'], current/default language codes, per-language
  * home URLs from $GLOBALS['wpml_home_urls'], object translations from

@@ -1,27 +1,26 @@
 <?php
 
-namespace GeneroWP\Llms\Integrations;
+namespace GeneroWP\Llms\Languages;
 
 use GeneroWP\Llms\Search\Filter;
 use GeneroWP\Llms\Search\FilterContract;
-use GeneroWP\Llms\Search\Provider;
+use GeneroWP\Llms\Search\Provider as SearchProvider;
 use GeneroWP\Llms\Search\Request;
-use GeneroWP\Llms\Search\Result;
 use WP_Post;
 
-/**
- * The site's languages, from Polylang where it runs. Without it the site has
- * one language, identified by '' throughout.
- */
-class Polylang
+class PolylangProvider extends AbstractProvider
 {
-    public static function register(): void
+    public function isActive(): bool
     {
-        add_filter('gds/llms/search_filters', [self::class, 'searchFilters'], 10, 2);
-        add_filter('gds/llms/search_query_args', [self::class, 'searchQueryArgs'], 10, 2);
-        add_filter('gds/llms/search_result', [self::class, 'searchResult'], 10, 2);
-        add_filter('gds/llms/search_advertisement', [self::class, 'searchAdvertisement']);
-        add_filter('gds/llms/search_sentence', [self::class, 'searchSentence'], 10, 2);
+        return function_exists('pll_languages_list');
+    }
+
+    public function register(): void
+    {
+        add_filter('gds/llms/search_filters', [$this, 'searchFilters'], 10, 2);
+        add_filter('gds/llms/search_query_args', [$this, 'searchQueryArgs'], 10, 2);
+        add_filter('gds/llms/search_advertisement', [$this, 'searchAdvertisement']);
+        add_filter('gds/llms/search_sentence', [$this, 'searchSentence'], 10, 2);
     }
 
     /**
@@ -30,9 +29,9 @@ class Polylang
      * @param  FilterContract[]  $filters
      * @return FilterContract[]
      */
-    public static function searchFilters(array $filters, Provider $provider): array
+    public function searchFilters(array $filters, SearchProvider $provider): array
     {
-        $slugs = self::slugs();
+        $slugs = $this->slugs();
         if ($slugs === []) {
             return $filters;
         }
@@ -60,9 +59,9 @@ class Polylang
      * @param  array<string, mixed>  $args
      * @return array<string, mixed>
      */
-    public static function searchQueryArgs(array $args, Request $request): array
+    public function searchQueryArgs(array $args, Request $request): array
     {
-        if (self::isActive() && ! array_key_exists('lang', $args)) {
+        if ($this->isActive() && ! array_key_exists('lang', $args)) {
             $lang = $request->filter('lang', '');
             $args['lang'] = is_string($lang) ? $lang : '';
         }
@@ -70,24 +69,13 @@ class Polylang
         return $args;
     }
 
-    public static function searchResult(Result $result, WP_Post $post): Result
-    {
-        if (! self::isActive()) {
-            return $result;
-        }
-
-        $language = (string) pll_get_post_language($post->ID, 'slug');
-
-        return $language !== '' ? $result->with(language: $language) : $result;
-    }
-
     /**
      * @param  array{instructions: string, endpoint: string, method: string, documentation: string}  $advertisement
      * @return array{instructions: string, endpoint: string, method: string, documentation: string}
      */
-    public static function searchAdvertisement(array $advertisement): array
+    public function searchAdvertisement(array $advertisement): array
     {
-        if (count($languages = self::slugs()) > 1) {
+        if (count($languages = $this->slugs()) > 1) {
             $advertisement['instructions'] .= sprintf(
                 ' It searches every language; add &lang=%s to search one (%s).',
                 $languages[0],
@@ -98,9 +86,9 @@ class Polylang
         return $advertisement;
     }
 
-    public static function searchSentence(string $sentence, string $url): string
+    public function searchSentence(string $sentence, string $url): string
     {
-        $languages = self::slugs();
+        $languages = $this->slugs();
         if (count($languages) <= 1) {
             return $sentence;
         }
@@ -109,43 +97,28 @@ class Polylang
         return sprintf(__('Search every page, in every language, at `%1$s` followed by your query; add `&lang=` and one of %2$s for one language.', 'gds-llms'), $url, wp_sprintf('%l', $languages));
     }
 
-    public static function isActive(): bool
-    {
-        return function_exists('pll_languages_list');
-    }
-
     /**
      * Active Polylang language slugs, none without it.
      *
      * @return string[]
      */
-    public static function slugs(): array
+    public function slugs(): array
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return [];
         }
 
         if (function_exists('PLL') && isset(PLL()->model)) {
             return array_map(
                 static fn (\PLL_Language $language): string => (string) $language->slug,
-                self::activeLanguages(),
+                $this->activeLanguages(),
             );
         }
 
         return pll_languages_list() ?: [];
     }
 
-    /**
-     * Every language, [''] for a site with one.
-     *
-     * @return string[]
-     */
-    public static function languages(): array
-    {
-        return self::slugs() ?: [''];
-    }
-
-    public static function current(): string
+    public function current(): string
     {
         if (! function_exists('pll_current_language')) {
             return '';
@@ -160,9 +133,9 @@ class Polylang
      * From the language's root rather than pll_home_url(), which returns the
      * language's static front page (`/fi/etusivu/`) where one is set.
      */
-    public static function homeUrl(string $language): string
+    public function homeUrl(string $language): string
     {
-        $object = self::language($language);
+        $object = $this->language($language);
 
         return $object ? PLL()->links_model->home_url($object) : home_url('/');
     }
@@ -171,28 +144,11 @@ class Polylang
      * A language's WordPress locale, from a Polylang slug or a locale; the
      * site's own for ''.
      */
-    public static function locale(string $language): string
+    public function locale(string $language): string
     {
-        $object = self::language($language);
+        $object = $this->language($language);
 
         return $object ? $object->locale : ($language ?: get_locale());
-    }
-
-    /**
-     * The name of a language in the current locale, from a Polylang slug or a
-     * locale: "Swedish (Sweden)" in English, "ruotsi (Ruotsi)" in Finnish.
-     *
-     * Named from the locale rather than the slug: slugs are often country codes
-     * (`se`, `ch`, `us`) that intl would read as Northern Sami, Chamorro or
-     * nothing, and one language commonly appears once per market, so the region
-     * is kept -- "German (Switzerland)", "German (Austria)". Polylang's own
-     * `name` field is the endonym, which reads as a mistake inside a sentence
-     * in another language. Without the intl extension the locale itself is a
-     * tolerable fallback.
-     */
-    public static function languageName(string $language): string
-    {
-        return Languages::languageName($language);
     }
 
     /**
@@ -202,15 +158,15 @@ class Polylang
      * a term all resolve as they do there, and a missing translation is left
      * out.
      */
-    public static function alternateLinks(): string
+    public function alternateLinks(): string
     {
-        if (! self::isActive() || ! isset(PLL()->links)) {
+        if (! $this->isActive() || ! isset(PLL()->links)) {
             return '';
         }
 
         $html = '';
-        foreach (self::activeLanguages() as $language) {
-            if ($language->slug !== self::current() && ($url = PLL()->links->get_translation_url($language))) {
+        foreach ($this->activeLanguages() as $language) {
+            if ($language->slug !== $this->current() && ($url = PLL()->links->get_translation_url($language))) {
                 $html .= sprintf('<link rel="alternate" hreflang="%s" href="%s">', esc_attr(str_replace('_', '-', $language->locale)), esc_url($url));
             }
         }
@@ -218,12 +174,16 @@ class Polylang
         return $html;
     }
 
-    /**
-     * Translated post IDs for a post across all languages.
-     *
-     * @return int[]
-     */
-    public static function postTranslations(int $postId): array
+    public function postLanguage(WP_Post $post): string
+    {
+        if (! $this->isActive()) {
+            return '';
+        }
+
+        return (string) pll_get_post_language($post->ID, 'slug');
+    }
+
+    public function postTranslations(int $postId): array
     {
         if ($postId <= 0 || ! function_exists('pll_get_post_translations')) {
             return [];
@@ -232,18 +192,32 @@ class Polylang
         return array_values(array_unique(array_map('intval', pll_get_post_translations($postId))));
     }
 
-    /**
-     * Translated term IDs for a term across all languages.
-     *
-     * @return int[]
-     */
-    public static function termTranslations(int $termId): array
+    public function termTranslations(int $termId, string $taxonomy): array
     {
         if ($termId <= 0 || ! function_exists('pll_get_term_translations')) {
             return [];
         }
 
         return array_values(array_unique(array_map('intval', pll_get_term_translations($termId))));
+    }
+
+    public function termQueryArgs(array $args, string $language): array
+    {
+        if ($language !== '' && $this->isActive()) {
+            $args['lang'] = $language;
+        }
+
+        return $args;
+    }
+
+    public function menuSwitcherClasses(): array
+    {
+        return ['lang-item', 'pll-parent-menu-item'];
+    }
+
+    public function watchedOptions(): array
+    {
+        return ['polylang'];
     }
 
     /**
@@ -255,9 +229,9 @@ class Polylang
      *
      * @return \PLL_Language[]
      */
-    protected static function activeLanguages(): array
+    protected function activeLanguages(): array
     {
-        if (! self::isActive() || ! function_exists('PLL') || ! isset(PLL()->model)) {
+        if (! $this->isActive() || ! function_exists('PLL') || ! isset(PLL()->model)) {
             return [];
         }
 
@@ -267,7 +241,7 @@ class Polylang
         ));
     }
 
-    protected static function language(string $language): \PLL_Language|false
+    protected function language(string $language): \PLL_Language|false
     {
         return $language && function_exists('PLL') ? PLL()->model->get_language($language) : false;
     }

@@ -3,7 +3,7 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Wpml;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 
 /**
@@ -56,7 +56,7 @@ class Menus
         $menus = [];
 
         foreach ($locations as $location) {
-            $menuId = Wpml::navMenuId((int) ($assigned[$location] ?? 0));
+            $menuId = Languages::navMenuId((int) ($assigned[$location] ?? 0));
 
             if ($menuId && ! in_array($menuId, $menus, true)) {
                 $menus[$location] = $menuId;
@@ -103,12 +103,13 @@ class Menus
              * @param  string  $location  the menu location
              */
             $items = (array) apply_filters('gds/llms_txt/menu_items', wp_get_nav_menu_items($menuId) ?: [], $location);
+            $switcherClasses = Languages::menuSwitcherClasses();
 
             foreach ($items as $item) {
-                // Polylang and WPML language switchers: the intro already links
-                // every language's llms.txt. A dropdown's languages hang off the
-                // parent, so skipping that skips them too.
-                if (array_intersect(['lang-item', 'pll-parent-menu-item', 'wpml-ls-item', 'wpml-ls-menu-item'], (array) $item->classes)) {
+                // Language switchers: the intro already links every language's
+                // llms.txt. A dropdown's languages hang off the parent, so
+                // skipping that skips them too.
+                if ($switcherClasses !== [] && array_intersect($switcherClasses, (array) $item->classes)) {
                     continue;
                 }
 

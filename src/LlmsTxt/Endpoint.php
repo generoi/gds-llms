@@ -6,7 +6,7 @@ use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\Kinsta;
-use GeneroWP\Llms\Integrations\Languages;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Robots;
 use GeneroWP\Llms\Seo\Seo;
 
@@ -49,8 +49,6 @@ class Endpoint
         'show_on_front',
         'page_on_front',
         'permalink_structure',
-        'polylang',
-        'icl_sitepress_settings',
         'woocommerce_currency',
         'woocommerce_prices_include_tax',
         'woocommerce_feature_ucp_enabled',
@@ -268,6 +266,7 @@ class Endpoint
             $files = [
                 ...(glob(__DIR__.'/*.php') ?: []),
                 ...(glob($src.'/Integrations/*.php') ?: []),
+                ...(glob($src.'/Languages/*.php') ?: []),
                 ...(glob($src.'/Seo/*.php') ?: []),
                 ...(glob($src.'/Search/*.php') ?: []),
                 ...(glob(dirname($src).'/resources/lang/*') ?: []),
@@ -495,7 +494,7 @@ class Endpoint
      */
     public function flushForOption(string $option): void
     {
-        if (in_array($option, self::OPTIONS, true) || $option === 'theme_mods_'.get_stylesheet() || Seo::watchesOption($option)) {
+        if (in_array($option, self::OPTIONS, true) || $option === 'theme_mods_'.get_stylesheet() || Seo::watchesOption($option) || Languages::watchesOption($option)) {
             $this->scheduleFlush();
         }
     }

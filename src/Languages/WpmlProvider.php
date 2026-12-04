@@ -1,40 +1,18 @@
 <?php
 
-namespace GeneroWP\Llms\Integrations;
+namespace GeneroWP\Llms\Languages;
 
-use GeneroWP\Llms\Search\Result;
 use WP_Post;
 
-/**
- * The site's languages, from WPML where it runs.
- */
-class Wpml
+class WpmlProvider extends AbstractProvider
 {
-    public static function register(): void
-    {
-        add_filter('gds/llms/search_result', [self::class, 'searchResult'], 10, 2);
-    }
-
-    public static function searchResult(Result $result, WP_Post $post): Result
-    {
-        if (! self::isActive()) {
-            return $result;
-        }
-
-        $details = apply_filters('wpml_post_language_details', null, $post->ID);
-        $language = is_array($details) && is_string($details['language_code'] ?? null) ? $details['language_code'] : '';
-
-        return $language !== '' ? $result->with(language: $language) : $result;
-    }
-
     /**
-     * Polylang Pro ships a WPML compatibility layer that hooks `wpml_*`
-     * filters, so Polylang takes precedence and WPML is detected by its own
-     * version constant.
+     * Detected by WPML's own version constant rather than `wpml_*` hooks,
+     * which Polylang Pro's compatibility layer also registers.
      */
-    public static function isActive(): bool
+    public function isActive(): bool
     {
-        return ! Polylang::isActive() && defined('ICL_SITEPRESS_VERSION');
+        return defined('ICL_SITEPRESS_VERSION');
     }
 
     /**
@@ -42,28 +20,18 @@ class Wpml
      *
      * @return string[]
      */
-    public static function slugs(): array
+    public function slugs(): array
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return [];
         }
 
-        return array_map('strval', array_keys(self::activeLanguages()));
+        return array_map('strval', array_keys($this->activeLanguages()));
     }
 
-    /**
-     * Every language, [''] for a site with one.
-     *
-     * @return string[]
-     */
-    public static function languages(): array
+    public function current(): string
     {
-        return self::slugs() ?: [''];
-    }
-
-    public static function current(): string
-    {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
@@ -80,9 +48,9 @@ class Wpml
     /**
      * A language's root URL (domain, directory prefix or query parameter).
      */
-    public static function homeUrl(string $language): string
+    public function homeUrl(string $language): string
     {
-        if (! self::isActive() || $language === '') {
+        if (! $this->isActive() || $language === '') {
             return home_url('/');
         }
 
@@ -98,10 +66,10 @@ class Wpml
      * A language's WordPress locale, from a WPML language code or a locale;
      * the site's own for ''.
      */
-    public static function locale(string $language): string
+    public function locale(string $language): string
     {
-        if (self::isActive() && $language !== '') {
-            $languages = self::activeLanguages();
+        if ($this->isActive() && $language !== '') {
+            $languages = $this->activeLanguages();
             if (isset($languages[$language]['default_locale']) && is_string($languages[$language]['default_locale']) && $languages[$language]['default_locale'] !== '') {
                 return $languages[$language]['default_locale'];
             }
@@ -115,14 +83,14 @@ class Wpml
      * `<link rel="alternate" hreflang>` tags WPML prints in an HTML page's
      * head -- skipping missing translations and hidden languages.
      */
-    public static function alternateLinks(): string
+    public function alternateLinks(): string
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return '';
         }
 
-        $current = self::current();
-        $hidden = self::hiddenLanguages();
+        $current = $this->current();
+        $hidden = $this->hiddenLanguages();
         $languages = apply_filters('wpml_active_languages', null, ['skip_missing' => 1]);
         if (! is_array($languages)) {
             return '';
@@ -159,30 +127,36 @@ class Wpml
         return $html;
     }
 
+    public function postLanguage(WP_Post $post): string
+    {
+        if (! $this->isActive()) {
+            return '';
+        }
+
+        $details = apply_filters('wpml_post_language_details', null, $post->ID);
+
+        return is_array($details) && is_string($details['language_code'] ?? null) ? $details['language_code'] : '';
+    }
+
     /**
      * Resolve a nav menu ID to the current WPML language when `auto_adjust_ids`
      * is disabled (where get_nav_menu_locations() returns the default
      * language's menu ID).
      */
-    public static function navMenuId(int $menuId): int
+    public function navMenuId(int $menuId): int
     {
-        if (! self::isActive() || $menuId <= 0) {
+        if (! $this->isActive() || $menuId <= 0) {
             return $menuId;
         }
 
-        $translated = apply_filters('wpml_object_id', $menuId, 'nav_menu', true, self::current() ?: null);
+        $translated = apply_filters('wpml_object_id', $menuId, 'nav_menu', true, $this->current() ?: null);
 
         return is_numeric($translated) && (int) $translated > 0 ? (int) $translated : $menuId;
     }
 
-    /**
-     * Translated post IDs for a post across all active languages.
-     *
-     * @return int[]
-     */
-    public static function postTranslations(int $postId): array
+    public function postTranslations(int $postId): array
     {
-        if (! self::isActive() || $postId <= 0) {
+        if (! $this->isActive() || $postId <= 0) {
             return [];
         }
 
@@ -191,30 +165,55 @@ class Wpml
             return [];
         }
 
-        return self::objectTranslations($postId, $postType);
+        return $this->objectTranslations($postId, $postType);
     }
 
-    /**
-     * Translated term IDs for a term across all active languages.
-     *
-     * @return int[]
-     */
-    public static function termTranslations(int $termId, string $taxonomy): array
+    public function termTranslations(int $termId, string $taxonomy): array
     {
-        if (! self::isActive() || $termId <= 0 || $taxonomy === '') {
+        if (! $this->isActive() || $termId <= 0 || $taxonomy === '') {
             return [];
         }
 
-        return self::objectTranslations($termId, $taxonomy);
+        return $this->objectTranslations($termId, $taxonomy);
+    }
+
+    public function menuSwitcherClasses(): array
+    {
+        return ['wpml-ls-item', 'wpml-ls-menu-item'];
+    }
+
+    public function withLanguage(string $language, callable $callback): mixed
+    {
+        $switched = false;
+        if ($language !== '' && $this->isActive()) {
+            $rawCurrent = apply_filters('wpml_current_language', null);
+            if ($rawCurrent !== $language) {
+                do_action('wpml_switch_language', $language);
+                $switched = true;
+            }
+        }
+
+        try {
+            return $callback();
+        } finally {
+            if ($switched) {
+                do_action('wpml_switch_language', null);
+            }
+        }
+    }
+
+    public function watchedOptions(): array
+    {
+        return ['icl_sitepress_settings'];
     }
 
     /**
      * @return int[]
      */
-    protected static function objectTranslations(int $objectId, string $type): array
+    protected function objectTranslations(int $objectId, string $type): array
     {
         $ids = [];
-        foreach (self::slugs() as $language) {
+        foreach ($this->slugs() as $language) {
             $translated = apply_filters('wpml_object_id', $objectId, $type, false, $language);
             if (is_numeric($translated) && (int) $translated > 0) {
                 $ids[] = (int) $translated;
@@ -229,9 +228,9 @@ class Wpml
      *
      * @return array<string, array<string, mixed>>
      */
-    protected static function activeLanguages(): array
+    protected function activeLanguages(): array
     {
-        if (! self::isActive()) {
+        if (! $this->isActive()) {
             return [];
         }
 
@@ -240,7 +239,7 @@ class Wpml
             return [];
         }
 
-        $hidden = self::hiddenLanguages();
+        $hidden = $this->hiddenLanguages();
         $active = [];
 
         foreach ($languages as $code => $language) {
@@ -260,7 +259,7 @@ class Wpml
     /**
      * @return string[]
      */
-    protected static function hiddenLanguages(): array
+    protected function hiddenLanguages(): array
     {
         $hidden = apply_filters('wpml_setting', [], 'hidden_languages');
 

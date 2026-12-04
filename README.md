@@ -66,6 +66,7 @@ Web servers that deny dot-paths need `/.well-known/` let through to WordPress; W
 | `gds/llms/markdown_available` | not a 404, feed or embed, nor WooCommerce's cart, checkout or account page; in `content` mode only singular, not password-protected | Return `false` for content a template hides behind a login, in `content` mode. |
 | `gds/llms/markdown_noindex` | `true` | Return `false` to serve no markdown at all for a post or term archive set to noindex. Gets the `WP_Post` or `WP_Term`. |
 | `gds/llms/cache_control` | `public, max-age=0, s-maxage=3600` | `Cache-Control` for llms.txt and markdown responses that have none yet (a theme's own, or WordPress' no-cache headers, are left alone); never sent to logged-in users or previews. Return `''` to send none. |
+| `gds/llms/language_providers` | `PolylangProvider`, `WpmlProvider` | Add a custom `Languages\Provider` (extending `Languages\AbstractProvider`) for another multilingual plugin or reorder the built-in ones. |
 | `gds/llms/seo_providers` | `YoastProvider`, `RankMathProvider`, `TheSeoFrameworkProvider` | Add a custom `Seo\Provider` (extending `Seo\AbstractProvider`) for another SEO plugin (SEOPress, All in One SEO, etc.) or reorder the built-in ones. |
 | `gds/llms/search_enabled` | `true` | Return `false` to answer no `/.well-known/search` and advertise none. |
 | `gds/llms/search_provider` | `RelevanssiProvider` when Relevanssi is active, else `WordPressProvider` | Return a `Search\Provider` (`WooCommerceProvider`, `FacetWPProvider`, or a custom provider for AddSearch, Cloudflare AI Search, etc.). |

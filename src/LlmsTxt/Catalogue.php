@@ -3,8 +3,7 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Languages;
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use WP_Term;
 
@@ -142,9 +141,7 @@ class Catalogue
             'exclude' => $taxonomy === 'product_cat' ? $this->defaultCategories() : [],
         ];
 
-        if ($language && Polylang::isActive()) {
-            $args['lang'] = $language;
-        }
+        $args = Languages::termQueryArgs($args, $language);
 
         $terms = get_terms($args);
 

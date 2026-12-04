@@ -4,8 +4,8 @@ namespace GeneroWP\Llms\Markdown;
 
 use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Languages;
 use GeneroWP\Llms\Integrations\WooCommerce;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Post;
 use WP_Post;

@@ -2,7 +2,8 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Languages\Languages;
+use GeneroWP\Llms\Languages\PolylangProvider;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Search\Filter;
 use GeneroWP\Llms\Search\WordPressProvider;
@@ -42,8 +43,8 @@ class PolylangTest extends WP_UnitTestCase
     public function test_slugs_and_languages_exclude_inactive_languages(): void
     {
         $this->assertSame(['fi', 'en', 'sv'], pll_languages_list());
-        $this->assertSame(['fi', 'sv'], Polylang::slugs());
-        $this->assertSame(['fi', 'sv'], Polylang::languages());
+        $this->assertSame(['fi', 'sv'], Languages::slugs());
+        $this->assertSame(['fi', 'sv'], Languages::languages());
     }
 
     public function test_llms_txt_translations_sentence_excludes_inactive_languages(): void
@@ -56,7 +57,7 @@ class PolylangTest extends WP_UnitTestCase
 
     public function test_alternate_links_exclude_inactive_languages(): void
     {
-        $html = Polylang::alternateLinks();
+        $html = Languages::alternateLinks();
 
         $this->assertStringContainsString('hreflang="sv-SE"', $html);
         $this->assertStringContainsString('https://example.com/sv/sida/', $html);
@@ -66,12 +67,13 @@ class PolylangTest extends WP_UnitTestCase
 
     public function test_search_filter_and_advertisement_exclude_inactive_languages(): void
     {
-        $filters = Polylang::searchFilters([], new WordPressProvider);
+        $provider = new PolylangProvider;
+        $filters = $provider->searchFilters([], new WordPressProvider);
         $this->assertCount(1, $filters);
         $this->assertInstanceOf(Filter::class, $filters[0]);
         $this->assertSame(['fi', 'sv'], $filters[0]->values);
 
-        $ad = Polylang::searchAdvertisement([
+        $ad = $provider->searchAdvertisement([
             'instructions' => 'Search.',
             'endpoint' => '/.well-known/search',
             'method' => 'GET',

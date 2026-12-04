@@ -3,8 +3,8 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Languages;
 use GeneroWP\Llms\Integrations\WooCommerce;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\JsonLd;
 use GeneroWP\Llms\Post;

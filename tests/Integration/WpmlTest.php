@@ -2,8 +2,8 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
-use GeneroWP\Llms\Integrations\Languages;
-use GeneroWP\Llms\Integrations\Wpml;
+use GeneroWP\Llms\Languages\Languages;
+use GeneroWP\Llms\Languages\WpmlProvider;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\LlmsTxt\Endpoint;
 use GeneroWP\Llms\Markdown\ContentSource;
@@ -95,9 +95,9 @@ class WpmlTest extends WP_UnitTestCase
 
     public function test_slugs_and_languages_exclude_hidden_languages(): void
     {
-        $this->assertTrue(Wpml::isActive());
         $this->assertTrue(Languages::isActive());
-        $this->assertSame(['fi', 'sv', 'se'], Wpml::slugs());
+        $this->assertInstanceOf(WpmlProvider::class, Languages::active());
+        $this->assertSame(['fi', 'sv', 'se'], Languages::slugs());
         $this->assertSame(['fi', 'sv', 'se'], Languages::languages());
         $this->assertSame('fi', Languages::current());
         $this->assertSame('sv_FI', Languages::locale('sv'));
@@ -108,7 +108,7 @@ class WpmlTest extends WP_UnitTestCase
     {
         $GLOBALS['wpml_current_language'] = 'all';
 
-        $this->assertSame('fi', Wpml::current());
+        $this->assertSame('fi', Languages::current());
     }
 
     public function test_endpoint_caches_each_wpml_language_separately(): void
@@ -138,7 +138,7 @@ class WpmlTest extends WP_UnitTestCase
         $this->assertStringNotContainsString('https://example.se/llms.txt', $se);
 
         // Building other languages restores both the WPML language (popping its stack) and the WP locale.
-        $this->assertSame('fi', Wpml::current());
+        $this->assertSame('fi', Languages::current());
         $this->assertSame([], $GLOBALS['wpml_language_switch_stack']);
         $this->assertSame('en_US', get_locale());
     }
@@ -322,7 +322,7 @@ class WpmlTest extends WP_UnitTestCase
         $post = self::factory()->post->create_and_get(['post_title' => 'Talomalli']);
         $GLOBALS['wpml_post_languages'][$post->ID] = 'sv';
 
-        $result = Wpml::searchResult(
+        $result = Languages::searchResult(
             new Result(title: 'Talomalli', url: 'https://example-sv.fi/talomalli/', type: 'post', postId: $post->ID),
             $post,
         );
