@@ -20,7 +20,7 @@ class Cookiebot
      */
     public static function clean(Element $main): void
     {
-        Html::remove($main, '.cookieconsent-optout-preferences, .cookieconsent-optout-statistics, .cookieconsent-optout-marketing');
+        Html::remove($main, '.cookieconsent-optout, .cookieconsent-optout-preferences, .cookieconsent-optout-statistics, .cookieconsent-optout-marketing');
 
         foreach ($main->querySelectorAll('iframe[data-cookieblock-src]') as $iframe) {
             $src = trim((string) $iframe->getAttribute('src'));

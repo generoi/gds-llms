@@ -424,6 +424,7 @@ class ConverterTest extends WP_UnitTestCase
     {
         $markdown = $this->convert(
             '<iframe src="https://www.youtube.com/embed/7aPVLzxxNls" title="Video"></iframe>'
+            .'<div class="cookieconsent-optout"><p>Accept cookies to view.</p></div>'
             .'<div class="cookieconsent-optout-marketing">Please <a href="javascript:Cookiebot.renew()">accept marketing-cookies</a> to watch this video.</div>'
             .'<div class="cookieconsent-optout-preferences"><p>Accept preferences cookies.</p></div>'
             .'<div class="cookieconsent-optout-statistics"><p>Accept statistics cookies.</p></div>'
@@ -436,6 +437,7 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Embedded: Blocked video](https://www.youtube.com/embed/blocked123)', $markdown);
         $this->assertStringContainsString('[Embedded: Map](https://maps.example.com/embed)', $markdown);
         $this->assertStringContainsString('Visible content', $markdown);
+        $this->assertStringNotContainsString('Accept cookies to view', $markdown);
         $this->assertStringNotContainsString('accept marketing-cookies', $markdown);
         $this->assertStringNotContainsString('Accept preferences cookies', $markdown);
         $this->assertStringNotContainsString('Accept statistics cookies', $markdown);
