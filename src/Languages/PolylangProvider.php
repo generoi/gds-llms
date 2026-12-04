@@ -106,6 +106,10 @@ class PolylangProvider extends AbstractProvider
     /**
      * Hide posts in deactivated Polylang Pro languages from search results
      * even when a provider (such as Relevanssi) bypasses `tax_query`.
+     *
+     * Reads raw `language` taxonomy terms when registered because Polylang
+     * Pro's `Languages_Proxy` makes `pll_get_post_language()` return `false`
+     * for deactivated languages on anonymous frontend requests.
      */
     public function searchPostVisible(bool $visible, WP_Post $post): bool
     {
@@ -113,12 +117,24 @@ class PolylangProvider extends AbstractProvider
             return $visible;
         }
 
+        $active = $this->slugs();
+        if ($active === []) {
+            return true;
+        }
+
+        if (taxonomy_exists('language')) {
+            $terms = wp_get_object_terms($post->ID, 'language', ['fields' => 'slugs']);
+            if (is_array($terms) && $terms !== []) {
+                return array_intersect($terms, $active) !== [];
+            }
+        }
+
         $language = $this->postLanguage($post);
         if ($language === '') {
             return true;
         }
 
-        return in_array($language, $this->slugs(), true);
+        return in_array($language, $active, true);
     }
 
     /**

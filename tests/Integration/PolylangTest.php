@@ -172,4 +172,34 @@ class PolylangTest extends WP_UnitTestCase
         $this->assertTrue($provider->searchPostVisible(true, get_post($untranslatedPostId)));
         $this->assertFalse($provider->searchPostVisible(false, get_post($fiPostId)));
     }
+
+    public function test_search_post_visible_rejects_inactive_language_for_anonymous_visitors(): void
+    {
+        register_taxonomy('language', 'post');
+        wp_insert_term('Suomi', 'language', ['slug' => 'fi']);
+        wp_insert_term('Svenska', 'language', ['slug' => 'sv']);
+
+        // Simulate Polylang Pro's Languages_Proxy stripping `sv` for anonymous visitors,
+        // which causes pll_get_post_language() to return false for the Swedish post.
+        $GLOBALS['pll_languages'] = [
+            new PLL_Language('fi', 'fi', true),
+        ];
+
+        $fiPostId = self::factory()->post->create(['post_title' => 'Finnish']);
+        $svPostId = self::factory()->post->create(['post_title' => 'Inactive Swedish']);
+        $untranslatedPostId = self::factory()->post->create(['post_title' => 'Untranslated']);
+        wp_set_object_terms($fiPostId, 'fi', 'language');
+        wp_set_object_terms($svPostId, 'sv', 'language');
+
+        $GLOBALS['pll_post_languages'] = [
+            $fiPostId => 'fi',
+            $svPostId => false,
+        ];
+
+        $provider = new PolylangProvider;
+
+        $this->assertTrue($provider->searchPostVisible(true, get_post($fiPostId)));
+        $this->assertFalse($provider->searchPostVisible(true, get_post($svPostId)));
+        $this->assertTrue($provider->searchPostVisible(true, get_post($untranslatedPostId)));
+    }
 }
