@@ -137,7 +137,7 @@ class PolylangProvider extends AbstractProvider
     {
         $object = $this->language($language);
 
-        return $object ? PLL()->links_model->home_url($object) : home_url('/');
+        return $object && isset(PLL()->links_model) ? PLL()->links_model->home_url($object) : home_url('/');
     }
 
     /**
@@ -243,6 +243,6 @@ class PolylangProvider extends AbstractProvider
 
     protected function language(string $language): \PLL_Language|false
     {
-        return $language && function_exists('PLL') ? PLL()->model->get_language($language) : false;
+        return $language && function_exists('PLL') && isset(PLL()->model) ? PLL()->model->get_language($language) : false;
     }
 }

@@ -329,4 +329,73 @@ class WpmlTest extends WP_UnitTestCase
 
         $this->assertSame('sv', $result->language);
     }
+
+    public function test_term_translations_resolve_across_active_wpml_languages(): void
+    {
+        $registered = taxonomy_exists('product_cat');
+        if (! $registered) {
+            register_taxonomy('product_cat', 'post', ['public' => true, 'label' => 'Product categories']);
+        }
+
+        $fiTerm = self::factory()->term->create(['taxonomy' => 'product_cat', 'name' => 'Luokittelematon']);
+        $svTerm = self::factory()->term->create(['taxonomy' => 'product_cat', 'name' => 'Okategoriserad']);
+        $GLOBALS['wpml_object_translations']['product_cat'][$fiTerm] = [
+            'fi' => $fiTerm,
+            'sv' => $svTerm,
+        ];
+
+        try {
+            $this->assertSame([$fiTerm, $svTerm], Languages::termTranslations($fiTerm, 'product_cat'));
+        } finally {
+            if (! $registered) {
+                unregister_taxonomy('product_cat');
+            }
+        }
+    }
+
+    public function test_with_language_reloads_bundled_sv_fi_when_wpml_updates_locale_directly(): void
+    {
+        // Simulate real WPML updating the locale filter to the switched language's
+        // default_locale (sv_FI, which has no WP.org core pack) after fi is loaded.
+        $wpmlLocale = static fn (): string => match ($GLOBALS['wpml_current_language'] ?? 'fi') {
+            'sv' => 'sv_FI',
+            'se' => 'sv_SE',
+            default => 'fi',
+        };
+        add_filter('locale', $wpmlLocale, 999);
+
+        try {
+            // Prime gds-llms textdomain in Finnish first.
+            $this->assertStringContainsString('Kieli: ', (new Document)->build('fi'));
+
+            // Switching to sv sets determine_locale() to sv_FI; gds-llms must unload
+            // Finnish and load the bundled gds-llms-sv_FI translation.
+            $svBody = (new Document)->build('sv');
+            $this->assertStringContainsString('Språk: ', $svBody);
+            $this->assertStringNotContainsString('Kieli: ', $svBody);
+            $this->assertStringNotContainsString('Written in', $svBody);
+
+            // Subsequent Finnish translation reloads Finnish after unwinding.
+            $this->assertStringContainsString('Kieli: ', (new Document)->build('fi'));
+        } finally {
+            remove_filter('locale', $wpmlLocale, 999);
+            unload_textdomain('gds-llms', true);
+        }
+    }
+
+    public function test_with_language_restores_wpml_stack_and_locale_on_exception(): void
+    {
+        try {
+            Languages::withLanguage('se', static function (): never {
+                throw new \RuntimeException('boom');
+            });
+            $this->fail('Expected exception to propagate.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('boom', $e->getMessage());
+        }
+
+        $this->assertSame('fi', Languages::current());
+        $this->assertSame([], $GLOBALS['wpml_language_switch_stack']);
+        $this->assertSame('en_US', get_locale());
+    }
 }

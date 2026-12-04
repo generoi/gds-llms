@@ -177,6 +177,10 @@ class Languages
      */
     public static function postTranslations(int $postId): array
     {
+        if ($active = self::active()) {
+            return $active->postTranslations($postId);
+        }
+
         foreach (self::providers() as $provider) {
             $ids = $provider->postTranslations($postId);
             if ($ids !== []) {
@@ -194,6 +198,10 @@ class Languages
      */
     public static function termTranslations(int $termId, string $taxonomy): array
     {
+        if ($active = self::active()) {
+            return $active->termTranslations($termId, $taxonomy);
+        }
+
         foreach (self::providers() as $provider) {
             $ids = $provider->termTranslations($termId, $taxonomy);
             if ($ids !== []) {
@@ -250,7 +258,9 @@ class Languages
      */
     public static function withLanguage(string $language, callable $callback): mixed
     {
-        $run = static function () use ($language, $callback): mixed {
+        $localeBefore = determine_locale();
+
+        $run = static function () use ($language, $callback, $localeBefore): mixed {
             $targetLocale = self::locale($language);
             $switched = switch_to_locale($targetLocale);
             if (! $switched && $targetLocale !== determine_locale()) {
@@ -260,11 +270,22 @@ class Languages
                 }
             }
 
+            // If the provider changed determine_locale() to an uninstalled regional
+            // locale (e.g. WPML switching to sv_FI), switch_to_locale() returns
+            // false and never reloads textdomains; unload gds-llms so JIT picks up
+            // the bundled translation for the new locale.
+            $reloadedTextdomain = ! $switched && determine_locale() !== $localeBefore;
+            if ($reloadedTextdomain) {
+                unload_textdomain('gds-llms', true);
+            }
+
             try {
                 return $callback();
             } finally {
                 if ($switched) {
                     restore_previous_locale();
+                } elseif ($reloadedTextdomain) {
+                    unload_textdomain('gds-llms', true);
                 }
             }
         };

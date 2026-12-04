@@ -146,4 +146,43 @@ class LanguageProviderTest extends WP_UnitTestCase
         $this->assertContains('wpml-ls-item', $classes);
         $this->assertContains('wpml-ls-menu-item', $classes);
     }
+
+    public function test_first_active_provider_takes_precedence(): void
+    {
+        $first = new class extends AbstractProvider
+        {
+            public function isActive(): bool
+            {
+                return true;
+            }
+
+            public function current(): string
+            {
+                return 'first';
+            }
+        };
+
+        $second = new class extends AbstractProvider
+        {
+            public function isActive(): bool
+            {
+                return true;
+            }
+
+            public function current(): string
+            {
+                return 'second';
+            }
+        };
+
+        $filter = fn () => [$first, $second];
+        add_filter('gds/llms/language_providers', $filter);
+
+        try {
+            $this->assertSame($first, Languages::active());
+            $this->assertSame('first', Languages::current());
+        } finally {
+            remove_filter('gds/llms/language_providers', $filter);
+        }
+    }
 }

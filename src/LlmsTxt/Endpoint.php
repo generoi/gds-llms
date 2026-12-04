@@ -109,7 +109,7 @@ class Endpoint
         $home = Languages::homeUrl($language);
         $parts = explode('?', $home, 2);
 
-        return trailingslashit($parts[0]).'llms.txt'.(isset($parts[1]) ? '?'.$parts[1] : '');
+        return trailingslashit($parts[0]).'llms.txt'.(($parts[1] ?? '') !== '' ? '?'.$parts[1] : '');
     }
 
     public function addRewriteRule(): void
