@@ -174,16 +174,34 @@ class WpmlTest extends WP_UnitTestCase
 
         // Simulate WPML's SitePress::locale_filter pinning get_locale() to the initial request locale.
         $pin = static fn (): string => 'fi';
+        $seenGetLocale = null;
+        $seenDetermineLocale = null;
+        $capture = static function (array $doc) use (&$seenGetLocale, &$seenDetermineLocale): array {
+            $seenGetLocale = get_locale();
+            $seenDetermineLocale = determine_locale();
+
+            return $doc;
+        };
+
         add_filter('locale', $pin, 999);
+        add_filter('gds/llms_txt/document', $capture);
 
         try {
             $body = (new Document)->build('sv');
         } finally {
+            remove_filter('gds/llms_txt/document', $capture);
             remove_filter('locale', $pin, 999);
         }
 
-        $this->assertStringContainsString('Språk: '.locale_get_display_name('sv_FI', 'sv_SE'), $body);
-        $this->assertStringNotContainsString(locale_get_display_name('sv_FI', 'fi'), $body);
+        $this->assertSame('fi', $seenGetLocale);
+        $this->assertSame('sv_SE', $seenDetermineLocale);
+
+        $svName = (string) locale_get_display_name('sv_FI', 'sv_SE');
+        $fiName = (string) locale_get_display_name('sv_FI', 'fi');
+        $this->assertStringContainsString('Språk: '.$svName, $body);
+        if ($fiName !== $svName) {
+            $this->assertStringNotContainsString($fiName, $body);
+        }
     }
 
     public function test_menus_resolve_translated_wpml_nav_menu_id(): void
