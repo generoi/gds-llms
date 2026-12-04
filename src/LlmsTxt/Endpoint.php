@@ -53,6 +53,7 @@ class Endpoint
         'woocommerce_currency',
         'woocommerce_prices_include_tax',
         'woocommerce_feature_ucp_enabled',
+        'woocommerce_enable_guest_checkout',
         'default_product_cat',
     ];
 

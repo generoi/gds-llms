@@ -162,6 +162,21 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('add_to_cart: {"Size: 52":{"url":"https://example.com/ring/?add-to-cart=2","max_quantity":3},"Size: 54":{"url":"https://example.com/ring/?add-to-cart=3"}}'."\n", $variable);
     }
 
+    /**
+     * When WooCommerce UCP is enabled, product frontmatter advertises the UCP
+     * discovery profile and each buyable option's numeric `item_id`.
+     */
+    public function test_frontmatter_exposes_ucp_profile_and_item_ids(): void
+    {
+        $ucpTag = '<meta name="gds-llms:ucp" content="https://example.com/.well-known/ucp">';
+        $simple = $this->page('<h1>Pump</h1>', '<title>Pump</title>'.$ucpTag.'<meta name="gds-llms:add-to-cart" content="https://example.com/pump/?add-to-cart=42" data-label="" data-item-id="42">');
+        $variable = $this->page('<h1>Ring</h1>', '<title>Ring</title>'.$ucpTag.'<meta name="gds-llms:add-to-cart" content="https://example.com/ring/?add-to-cart=101" data-label="Size: 52" data-item-id="101" data-price="100.00">');
+
+        $this->assertStringContainsString("ucp: \"https://example.com/.well-known/ucp\"\nadd_to_cart: \"https://example.com/pump/?add-to-cart=42\"\nitem_id: \"42\"\n", $simple);
+        $this->assertStringContainsString("ucp: \"https://example.com/.well-known/ucp\"\n".'add_to_cart: {"Size: 52":{"url":"https://example.com/ring/?add-to-cart=101","item_id":"101","price":"100.00"}}'."\n", $variable);
+        $this->assertStringNotContainsString("\nitem_id:", $variable);
+    }
+
     public function test_frontmatter_lists_the_gallery_images(): void
     {
         $markdown = $this->page('<h1>Ring</h1>', '<title>Ring</title><meta property="og:image" content="https://example.com/a.jpg"><meta name="gds-llms:image" content="https://example.com/b.jpg"><meta name="gds-llms:image" content="https://example.com/c.jpg">');
