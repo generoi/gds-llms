@@ -84,9 +84,18 @@ class Listings
             if ($query->max_num_pages <= 1 || $query->found_posts > $whole) {
                 return $posts;
             }
-            $query->set(self::WHOLE, $whole);
 
-            return $query->get_posts();
+            // Re-run from the original query vars so pre_get_posts callbacks
+            // (e.g. WC_Query::pre_get_posts()) do not see vars mutated by the
+            // first pass, such as an associative orderby array or appended
+            // meta/tax queries.
+            $original = $query->query;
+
+            try {
+                return $query->query(array_merge($original, [self::WHOLE => $whole]));
+            } finally {
+                $query->query = $original;
+            }
         };
 
         add_filter('the_posts', $rerun, 10, 2);

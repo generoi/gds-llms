@@ -114,6 +114,54 @@ class ListingsTest extends WP_UnitTestCase
         $this->assertCount(12, $GLOBALS['wp_query']->posts);
     }
 
+    /**
+     * Re-running an archive that fits starts from the original query vars, so
+     * earlier pre_get_posts callbacks (like WC_Query::pre_get_posts()) never
+     * see an associative orderby array or other vars mutated by a later hook
+     * on the first pass.
+     */
+    public function test_rerunning_an_archive_resets_query_vars_mutated_by_pre_get_posts(): void
+    {
+        foreach (['Charlie', 'Alpha', 'Delta', 'Bravo'] as $title) {
+            self::factory()->post->create(['post_title' => $title, 'post_category' => [$this->category]]);
+        }
+        $this->listings->register();
+
+        $seenOrderby = [];
+        $earlyHook = function (\WP_Query $query) use (&$seenOrderby): void {
+            if (! $query->is_main_query()) {
+                return;
+            }
+            $orderby = $query->get('orderby');
+            $seenOrderby[] = $orderby;
+            // Mirrors WC_Query::get_catalog_ordering_args() indexing key 0 when orderby is an array.
+            $parts = is_array($orderby) ? $orderby : explode('-', (string) $orderby);
+            $this->assertArrayHasKey(0, $parts);
+        };
+        $theme = static function (\WP_Query $query): void {
+            if ($query->is_main_query()) {
+                $query->set('orderby', ['title' => 'asc', 'date' => 'desc']);
+            }
+        };
+
+        add_action('pre_get_posts', $earlyHook, 5);
+        add_action('pre_get_posts', $theme, 20);
+        try {
+            $this->go_to(get_category_link($this->category));
+        } finally {
+            remove_action('pre_get_posts', $earlyHook, 5);
+            remove_action('pre_get_posts', $theme, 20);
+        }
+
+        $this->assertSame(['', ''], $seenOrderby);
+        $this->assertSame(
+            ['Alpha', 'Bravo', 'Charlie', 'Delta'],
+            wp_list_pluck($GLOBALS['wp_query']->posts, 'post_title'),
+        );
+        $this->assertSame(1, (int) $GLOBALS['wp_query']->max_num_pages);
+        $this->assertArrayNotHasKey('gds_llms_whole', $GLOBALS['wp_query']->query);
+    }
+
     public function test_page_two_of_an_archive_that_fits_still_exists(): void
     {
         $this->posts(4);
