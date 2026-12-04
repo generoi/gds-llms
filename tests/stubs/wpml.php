@@ -55,11 +55,24 @@ add_filter('wpml_permalink', static function (string $url, ?string $language = n
     return $url;
 }, 10, 2);
 
-add_action('wpml_switch_language', static function (?string $language): void {
-    $GLOBALS['wpml_current_language'] = $language ?: ($GLOBALS['wpml_default_language'] ?? null);
+add_action('wpml_switch_language', static function (?string $language = null): void {
+    $GLOBALS['wpml_language_switch_stack'] ??= [];
+
+    if ($language === null) {
+        if ($GLOBALS['wpml_language_switch_stack'] !== []) {
+            $GLOBALS['wpml_current_language'] = array_pop($GLOBALS['wpml_language_switch_stack']);
+        }
+
+        return;
+    }
+
+    $GLOBALS['wpml_language_switch_stack'][] = $GLOBALS['wpml_current_language'] ?? null;
+    $GLOBALS['wpml_current_language'] = $language;
 });
 
 add_filter('wpml_object_id', static function (int $id, string $type, bool $returnOriginal = false, ?string $language = null): ?int {
+    $language ??= $GLOBALS['wpml_current_language'] ?? $GLOBALS['wpml_default_language'] ?? null;
+
     if ($language !== null && isset($GLOBALS['wpml_object_translations'][$type][$id][$language])) {
         return (int) $GLOBALS['wpml_object_translations'][$type][$id][$language];
     }

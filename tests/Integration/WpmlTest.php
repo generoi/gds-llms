@@ -33,7 +33,8 @@ class WpmlTest extends WP_UnitTestCase
         global $wp_locale_switcher;
         $this->originalSwitcher = $wp_locale_switcher;
 
-        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_FI', 'sv_SE']);
+        // Only fi and sv_SE are installed (no sv_FI core pack on WordPress.org).
+        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_SE']);
         $wp_locale_switcher = new WP_Locale_Switcher;
         $wp_locale_switcher->init();
 
@@ -79,6 +80,7 @@ class WpmlTest extends WP_UnitTestCase
         ];
         $GLOBALS['wpml_object_translations'] = [];
         $GLOBALS['wpml_post_languages'] = [];
+        $GLOBALS['wpml_language_switch_stack'] = [];
     }
 
     public function tear_down(): void
@@ -135,9 +137,89 @@ class WpmlTest extends WP_UnitTestCase
         $this->assertStringContainsString('https://example-sv.fi/llms.txt', $se);
         $this->assertStringNotContainsString('https://example.se/llms.txt', $se);
 
-        // Building other languages restores both the WPML language and the WP locale.
+        // Building other languages restores both the WPML language (popping its stack) and the WP locale.
         $this->assertSame('fi', Wpml::current());
+        $this->assertSame([], $GLOBALS['wpml_language_switch_stack']);
         $this->assertSame('en_US', get_locale());
+    }
+
+    public function test_with_language_switches_from_all_and_pops_wpml_stack(): void
+    {
+        $GLOBALS['wpml_current_language'] = 'all';
+        $seenDuringBuild = null;
+
+        $capture = static function (array $doc) use (&$seenDuringBuild): array {
+            $seenDuringBuild = apply_filters('wpml_current_language', null);
+
+            return $doc;
+        };
+        add_filter('gds/llms_txt/document', $capture);
+
+        try {
+            (new Document)->build('fi');
+        } finally {
+            remove_filter('gds/llms_txt/document', $capture);
+        }
+
+        $this->assertSame('fi', $seenDuringBuild);
+        $this->assertSame('all', $GLOBALS['wpml_current_language']);
+        $this->assertSame([], $GLOBALS['wpml_language_switch_stack']);
+    }
+
+    public function test_language_name_uses_determine_locale_when_get_locale_is_pinned(): void
+    {
+        if (! function_exists('locale_get_display_name')) {
+            $this->markTestSkipped('ext-intl is not installed.');
+        }
+
+        // Simulate WPML's SitePress::locale_filter pinning get_locale() to the initial request locale.
+        $pin = static fn (): string => 'fi';
+        add_filter('locale', $pin, 999);
+
+        try {
+            $body = (new Document)->build('sv');
+        } finally {
+            remove_filter('locale', $pin, 999);
+        }
+
+        $this->assertStringContainsString('Språk: '.locale_get_display_name('sv_FI', 'sv_SE'), $body);
+        $this->assertStringNotContainsString(locale_get_display_name('sv_FI', 'fi'), $body);
+    }
+
+    public function test_menus_resolve_translated_wpml_nav_menu_id(): void
+    {
+        register_nav_menu('primary_navigation', 'Primary');
+        $fiMenuId = wp_create_nav_menu('Primary FI');
+        $svMenuId = wp_create_nav_menu('Primary SV');
+
+        $fiPage = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Yhteystiedot']);
+        $svPage = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Kontakt']);
+
+        wp_update_nav_menu_item($fiMenuId, 0, [
+            'menu-item-title' => 'Yhteystiedot',
+            'menu-item-object' => 'page',
+            'menu-item-object-id' => $fiPage,
+            'menu-item-type' => 'post_type',
+            'menu-item-status' => 'publish',
+        ]);
+        wp_update_nav_menu_item($svMenuId, 0, [
+            'menu-item-title' => 'Kontakt',
+            'menu-item-object' => 'page',
+            'menu-item-object-id' => $svPage,
+            'menu-item-type' => 'post_type',
+            'menu-item-status' => 'publish',
+        ]);
+
+        // Only the default language's menu ID is stored in theme_mods (as when auto_adjust_ids is off).
+        set_theme_mod('nav_menu_locations', ['primary_navigation' => $fiMenuId]);
+        $GLOBALS['wpml_object_translations']['nav_menu'][$fiMenuId] = [
+            'fi' => $fiMenuId,
+            'sv' => $svMenuId,
+        ];
+
+        $svBody = (new Document)->build('sv');
+        $this->assertStringContainsString('[Kontakt]', $svBody);
+        $this->assertStringNotContainsString('[Yhteystiedot]', $svBody);
     }
 
     public function test_endpoint_url_handles_query_parameter_languages(): void

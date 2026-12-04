@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
+use GeneroWP\Llms\Integrations\Wpml;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 
 /**
@@ -55,7 +56,7 @@ class Menus
         $menus = [];
 
         foreach ($locations as $location) {
-            $menuId = (int) ($assigned[$location] ?? 0);
+            $menuId = Wpml::navMenuId((int) ($assigned[$location] ?? 0));
 
             if ($menuId && ! in_array($menuId, $menus, true)) {
                 $menus[$location] = $menuId;

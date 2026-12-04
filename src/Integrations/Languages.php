@@ -2,6 +2,8 @@
 
 namespace GeneroWP\Llms\Integrations;
 
+use GeneroWP\Llms\Plugin;
+
 /**
  * Facade over the active multilingual plugin (Polylang or WPML). Without one,
  * the site has a single language identified by '' throughout.
@@ -105,7 +107,7 @@ class Languages
             // Without a bundled translation of gds-llms for the current locale,
             // the surrounding sentence stays English ("Written in %s."), so
             // name the language in English too rather than "Written in italiano".
-            $current = get_locale();
+            $current = determine_locale();
             $displayLocale = __('Written in %s.', 'gds-llms') !== 'Written in %s.' || str_starts_with($current, 'en')
                 ? $current
                 : 'en';
@@ -181,16 +183,23 @@ class Languages
      */
     public static function withLanguage(string $language, callable $callback): mixed
     {
-        $previousWpml = null;
+        $switchedWpml = false;
         if ($language !== '' && Wpml::isActive()) {
-            $current = Wpml::current();
-            if ($current !== '' && $current !== $language) {
-                $previousWpml = $current;
+            $rawCurrent = apply_filters('wpml_current_language', null);
+            if ($rawCurrent !== $language) {
                 do_action('wpml_switch_language', $language);
+                $switchedWpml = true;
             }
         }
 
-        $switched = switch_to_locale(self::locale($language));
+        $targetLocale = self::locale($language);
+        $switched = switch_to_locale($targetLocale);
+        if (! $switched && $targetLocale !== determine_locale()) {
+            $fallback = Plugin::fallbackLocale($targetLocale);
+            if ($fallback !== null) {
+                $switched = switch_to_locale($fallback);
+            }
+        }
 
         try {
             return $callback();
@@ -198,8 +207,8 @@ class Languages
             if ($switched) {
                 restore_previous_locale();
             }
-            if ($previousWpml !== null) {
-                do_action('wpml_switch_language', $previousWpml);
+            if ($switchedWpml) {
+                do_action('wpml_switch_language', null);
             }
         }
     }

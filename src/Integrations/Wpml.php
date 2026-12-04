@@ -160,6 +160,22 @@ class Wpml
     }
 
     /**
+     * Resolve a nav menu ID to the current WPML language when `auto_adjust_ids`
+     * is disabled (where get_nav_menu_locations() returns the default
+     * language's menu ID).
+     */
+    public static function navMenuId(int $menuId): int
+    {
+        if (! self::isActive() || $menuId <= 0) {
+            return $menuId;
+        }
+
+        $translated = apply_filters('wpml_object_id', $menuId, 'nav_menu', true, self::current() ?: null);
+
+        return is_numeric($translated) && (int) $translated > 0 ? (int) $translated : $menuId;
+    }
+
+    /**
      * Translated post IDs for a post across all active languages.
      *
      * @return int[]
