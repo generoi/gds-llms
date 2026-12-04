@@ -435,6 +435,29 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringContainsString('[Embedded: Company video](https://www.youtube.com/embed/abc)', $markdown);
     }
 
+    public function test_cookiebot_optout_notices_are_dropped_and_blocked_iframes_become_links(): void
+    {
+        $markdown = $this->convert(
+            '<iframe src="https://www.youtube.com/embed/7aPVLzxxNls" title="Video"></iframe>'
+            .'<div class="cookieconsent-optout"><p>Accept cookies to view.</p></div>'
+            .'<div class="cookieconsent-optout-marketing">Please <a href="javascript:Cookiebot.renew()">accept marketing-cookies</a> to watch this video.</div>'
+            .'<div class="cookieconsent-optout-preferences"><p>Accept preferences cookies.</p></div>'
+            .'<div class="cookieconsent-optout-statistics"><p>Accept statistics cookies.</p></div>'
+            .'<iframe data-cookieblock-src="https://www.youtube.com/embed/blocked123" data-cookieconsent="marketing" title="Blocked video"></iframe>'
+            .'<iframe src="about:blank" data-cookieblock-src="https://maps.example.com/embed" title="Map"></iframe>'
+            .'<div class="cookieconsent-optin-marketing"><p>Visible content</p></div>'
+        );
+
+        $this->assertStringContainsString('[Embedded: Video](https://www.youtube.com/embed/7aPVLzxxNls)', $markdown);
+        $this->assertStringContainsString('[Embedded: Blocked video](https://www.youtube.com/embed/blocked123)', $markdown);
+        $this->assertStringContainsString('[Embedded: Map](https://maps.example.com/embed)', $markdown);
+        $this->assertStringContainsString('Visible content', $markdown);
+        $this->assertStringNotContainsString('Accept cookies to view', $markdown);
+        $this->assertStringNotContainsString('accept marketing-cookies', $markdown);
+        $this->assertStringNotContainsString('Accept preferences cookies', $markdown);
+        $this->assertStringNotContainsString('Accept statistics cookies', $markdown);
+    }
+
     public function test_videos_become_links(): void
     {
         $markdown = $this->convert(
