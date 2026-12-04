@@ -134,19 +134,54 @@ class WooCommerce
     }
 
     /**
+     * Whether WooCommerce's Universal Commerce Protocol feature is enabled.
+     */
+    public static function isUcpEnabled(): bool
+    {
+        return class_exists(FeaturesUtil::class) && FeaturesUtil::feature_is_enabled('ucp');
+    }
+
+    /**
+     * Whether WooCommerce UCP checkout sessions are served (guest checkout
+     * enabled, matching WooCommerce's `Ucp\Utils::is_checkout_enabled()`).
+     */
+    protected static function isUcpCheckoutEnabled(): bool
+    {
+        if (! self::isUcpEnabled()) {
+            return false;
+        }
+
+        if (function_exists('WC')) {
+            return ! WC()->checkout()->is_registration_required();
+        }
+
+        return get_option('woocommerce_enable_guest_checkout', 'yes') === 'yes';
+    }
+
+    /**
      * WooCommerce's public, agent-facing shopping protocol, when the merchant
      * has enabled it. Payment still belongs to the shop's normal checkout.
      */
     public static function ucpSentence(): string
     {
-        if (! class_exists(FeaturesUtil::class) || ! FeaturesUtil::feature_is_enabled('ucp')) {
+        if (! self::isUcpEnabled()) {
             return '';
+        }
+
+        $profileUrl = Format::linkUrl(home_url('/.well-known/ucp'));
+
+        if (self::isUcpCheckoutEnabled()) {
+            return sprintf(
+                /* translators: %s: the store's Universal Commerce Protocol profile URL */
+                __('AI assistants can search products, build a guest cart, and create checkout sessions through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store.', 'gds-llms'),
+                $profileUrl,
+            );
         }
 
         return sprintf(
             /* translators: %s: the store's Universal Commerce Protocol profile URL */
             __('AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store.', 'gds-llms'),
-            Format::linkUrl(home_url('/.well-known/ucp')),
+            $profileUrl,
         );
     }
 
@@ -285,17 +320,23 @@ class WooCommerce
             }
         }
 
+        $ucpEnabled = self::isUcpEnabled();
+        if ($ucpEnabled) {
+            $head .= sprintf('<meta name="gds-llms:ucp" content="%s">', esc_url(home_url('/.well-known/ucp')));
+        }
+
         // On the permalink, as add_to_cart_url() would build them on the
         // markdown URL being served.
         foreach (self::cartItems($product) as $label => $item) {
             $max = $item->get_max_purchase_quantity();
             $head .= sprintf(
-                '<meta name="gds-llms:add-to-cart" content="%s" data-label="%s" data-price="%s" data-availability="%s" data-max-quantity="%s">',
+                '<meta name="gds-llms:add-to-cart" content="%s" data-label="%s" data-price="%s" data-availability="%s" data-max-quantity="%s"%s>',
                 esc_url(add_query_arg('add-to-cart', $item->get_id(), $product->get_permalink())),
                 esc_attr((string) $label),
                 esc_attr(self::displayPrice($item)),
                 esc_attr(self::availability($item)),
                 $max > 0 ? $max : '',
+                $ucpEnabled ? sprintf(' data-item-id="%d"', $item->get_id()) : '',
             );
         }
 

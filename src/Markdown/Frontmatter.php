@@ -53,8 +53,10 @@ class Frontmatter
             'currency' => $this->meta('product:price:currency') ?: $offer['priceCurrency'],
             'availability' => $this->meta('product:availability') ?: $offer['availability'],
             'sku' => $this->meta('product:retailer_item_id') ?: $offer['sku'],
+            'ucp' => $this->meta('gds-llms:ucp'),
             'add_to_cart' => $this->addToCart($cart),
             // A simple product's; each option carries its own.
+            'item_id' => array_keys($cart) === [''] ? (string) ($cart['']['item_id'] ?? '') : '',
             'max_quantity' => array_keys($cart) === [''] ? (int) ($cart['']['max_quantity'] ?? 0) : 0,
         ];
 
@@ -242,6 +244,7 @@ class Frontmatter
         foreach ($this->doc->querySelectorAll('meta[name="gds-llms:add-to-cart"][content]') as $meta) {
             $options[(string) $meta->getAttribute('data-label')] = array_filter([
                 'url' => (string) $meta->getAttribute('content'),
+                'item_id' => (string) $meta->getAttribute('data-item-id'),
                 'price' => (string) $meta->getAttribute('data-price'),
                 'availability' => (string) $meta->getAttribute('data-availability'),
                 'max_quantity' => (int) $meta->getAttribute('data-max-quantity'),
