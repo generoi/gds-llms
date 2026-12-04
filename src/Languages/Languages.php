@@ -2,7 +2,6 @@
 
 namespace GeneroWP\Llms\Languages;
 
-use GeneroWP\Llms\Plugin;
 use GeneroWP\Llms\Search\Result;
 use WP_Post;
 
@@ -255,7 +254,7 @@ class Languages
             $targetLocale = self::locale($language);
             $switched = switch_to_locale($targetLocale);
             if (! $switched && $targetLocale !== determine_locale()) {
-                $fallback = Plugin::fallbackLocale($targetLocale);
+                $fallback = self::availableLocaleFallback($targetLocale);
                 if ($fallback !== null) {
                     $switched = switch_to_locale($fallback);
                 }
@@ -284,5 +283,32 @@ class Languages
         }
 
         return false;
+    }
+
+    /**
+     * An installed WordPress locale sharing the same base language (e.g.
+     * `sv_FI` -> `sv_SE`, `fi_FI` -> `fi`) when a regional locale has no core
+     * language pack and switch_to_locale() returns false.
+     */
+    protected static function availableLocaleFallback(string $locale): ?string
+    {
+        $prefix = strstr($locale, '_', true);
+        if ($prefix === false || $prefix === '') {
+            return null;
+        }
+
+        $available = get_available_languages();
+        if (in_array($prefix, $available, true)) {
+            return $prefix;
+        }
+
+        sort($available);
+        foreach ($available as $candidate) {
+            if ($candidate !== $locale && str_starts_with($candidate, $prefix.'_')) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 }
