@@ -37,6 +37,7 @@ class Plugin
         Integrations\GravityForms::register();
         Integrations\WooCommerce::register();
         Integrations\GeneroCmp::register();
+        Integrations\Cookiebot::register();
         Integrations\Polylang::register();
         Integrations\Relevanssi::register();
         Seo\Seo::register();
