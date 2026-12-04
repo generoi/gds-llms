@@ -80,6 +80,22 @@ class FacetWPProvider implements Provider
     }
 
     /**
+     * Post types explicitly pinned by `$this->queryArgs['post_type']`, or []
+     * when searching across all public types.
+     *
+     * @return string[]
+     */
+    protected function postTypes(): array
+    {
+        $raw = $this->queryArgs['post_type'] ?? null;
+        if ($raw === null || $raw === '' || $raw === 'any') {
+            return [];
+        }
+
+        return array_values(array_filter((array) $raw, 'is_string'));
+    }
+
+    /**
      * @return FilterContract[]
      */
     public function filters(): array
@@ -89,6 +105,7 @@ class FacetWPProvider implements Provider
         }
 
         $filters = [];
+        $postTypes = $this->postTypes();
 
         foreach ($this->facets as $facetName) {
             if ($facetName === $this->searchFacet) {
@@ -104,15 +121,42 @@ class FacetWPProvider implements Provider
 
             $param = $this->facetToParam[$facetName] ?? $facetName;
             $label = is_array($definition) && ! empty($definition['label']) ? (string) $definition['label'] : $facetName;
+            $multiple = ! in_array($facetType, ['dropdown', 'radio'], true);
 
             if (in_array($facetType, ['slider', 'number_range', 'date_range'], true)) {
-                $filters[] = Filter::range($param, $label, sprintf('Filter by %s (min,max)', strtolower($label)));
+                $filters[] = Filter::range(
+                    name: $param,
+                    label: $label,
+                    description: sprintf('Filter by %s (min,max)', strtolower($label)),
+                    postTypes: $postTypes,
+                );
 
                 continue;
             }
 
-            $multiple = ! in_array($facetType, ['dropdown', 'radio'], true);
-            $filters[] = Filter::string($param, $label, $multiple, sprintf('Filter by %s', strtolower($label)));
+            $source = is_array($definition) && is_string($definition['source'] ?? null) ? $definition['source'] : '';
+            if (str_starts_with($source, 'tax/')) {
+                $taxonomy = substr($source, 4);
+                if ($taxonomy !== '' && taxonomy_exists($taxonomy)) {
+                    $filters[] = Filter::taxonomy(
+                        taxonomy: $taxonomy,
+                        param: $param,
+                        label: $label,
+                        multiple: $multiple,
+                        postTypes: $postTypes,
+                    );
+
+                    continue;
+                }
+            }
+
+            $filters[] = Filter::string(
+                name: $param,
+                label: $label,
+                multiple: $multiple,
+                description: sprintf('Filter by %s', strtolower($label)),
+                postTypes: $postTypes,
+            );
         }
 
         /** @var FilterContract[] */
@@ -198,8 +242,28 @@ class FacetWPProvider implements Provider
         $prevFiltered = $fwp->is_filtered;
         $prevModified = $fwp->is_modified;
 
+        $requestedLang = $request->filter('lang');
+        $lang = is_string($requestedLang) && $requestedLang !== '' ? $requestedLang : null;
+
         $mergeQueryArgs = static fn (array $args): array => array_merge($args, $queryArgs);
+        // Keep facetwp-i18n's preloader (priority 10) from forcing pll_current_language()
+        // over an explicit `&lang=` or an all-languages /.well-known/search request.
+        $syncRenderLang = static function (array $renderParams) use ($lang): array {
+            if (! isset($renderParams['http_params']) || ! is_array($renderParams['http_params'])) {
+                return $renderParams;
+            }
+
+            if ($lang !== null) {
+                $renderParams['http_params']['lang'] = $lang;
+            } else {
+                unset($renderParams['http_params']['lang']);
+            }
+
+            return $renderParams;
+        };
+
         add_filter('facetwp_query_args', $mergeQueryArgs, 1);
+        add_filter('facetwp_render_params', $syncRenderLang, 20);
 
         try {
             if ($this->template === 'wp') {
@@ -213,6 +277,7 @@ class FacetWPProvider implements Provider
             $query = $fwp->facet->query;
         } finally {
             remove_filter('facetwp_query_args', $mergeQueryArgs, 1);
+            remove_filter('facetwp_render_params', $syncRenderLang, 20);
             $fwp->request->query_vars = $prevQueryVars;
             $fwp->facet->query_args = $prevQueryArgs;
             $fwp->is_filtered = $prevFiltered;

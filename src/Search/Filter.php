@@ -107,6 +107,7 @@ class Filter implements QueryFilter
      * `object_type` unless $postTypes is passed explicitly.
      *
      * @param  string[]  $postTypes
+     * @param  string  $operator  WP_Tax_Query operator ('IN', 'NOT IN', 'AND').
      */
     public static function taxonomy(
         string $taxonomy,
@@ -115,6 +116,7 @@ class Filter implements QueryFilter
         bool $multiple = true,
         string $description = '',
         array $postTypes = [],
+        string $operator = 'IN',
     ): self {
         $object = get_taxonomy($taxonomy);
         $resolvedLabel = $label ?? ($object ? (string) $object->labels->name : $taxonomy);
@@ -122,20 +124,28 @@ class Filter implements QueryFilter
             ? array_values($postTypes)
             : ($object ? array_values(array_filter((array) $object->object_type, static fn (string $t) => is_post_type_viewable($t))) : []);
 
+        $defaultDescription = strtoupper($operator) === 'NOT IN'
+            ? sprintf('Exclude by %s slug', strtolower($resolvedLabel))
+            : sprintf('Filter by %s slug', strtolower($resolvedLabel));
+
         return new self(
             name: $param ?? $taxonomy,
             label: $resolvedLabel,
             type: self::TYPE_TAXONOMY,
             multiple: $multiple,
-            description: $description ?: sprintf('Filter by %s slug', strtolower($resolvedLabel)),
-            apply: static function (array $args, mixed $value) use ($taxonomy): array {
+            description: $description ?: $defaultDescription,
+            apply: static function (array $args, mixed $value) use ($taxonomy, $operator): array {
                 $terms = is_array($value) ? $value : [$value];
                 $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
-                $taxQuery[] = [
+                $clause = [
                     'taxonomy' => $taxonomy,
                     'field' => 'slug',
                     'terms' => $terms,
                 ];
+                if ($operator !== 'IN') {
+                    $clause['operator'] = $operator;
+                }
+                $taxQuery[] = $clause;
                 $args['tax_query'] = $taxQuery;
 
                 return $args;

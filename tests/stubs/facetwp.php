@@ -77,6 +77,11 @@ class FacetWP_Renderer
      */
     public function render($params)
     {
+        if (function_exists('apply_filters')) {
+            /** @var array<string, mixed> $params */
+            $params = apply_filters('facetwp_render_params', $params);
+        }
+
         $this->lastParams = $params;
         $output = $this->output;
 
