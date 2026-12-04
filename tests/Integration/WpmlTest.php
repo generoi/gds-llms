@@ -223,7 +223,7 @@ class WpmlTest extends WP_UnitTestCase
         $GLOBALS['wpml_post_languages'][$post->ID] = 'sv';
 
         $result = Wpml::searchResult(
-            new Result(id: $post->ID, title: 'Talomalli', url: 'https://example-sv.fi/talomalli/', type: 'post'),
+            new Result(title: 'Talomalli', url: 'https://example-sv.fi/talomalli/', type: 'post', postId: $post->ID),
             $post,
         );
 
