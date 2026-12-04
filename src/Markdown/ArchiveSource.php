@@ -4,7 +4,7 @@ namespace GeneroWP\Llms\Markdown;
 
 use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Integrations\Languages;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Post;
@@ -57,7 +57,7 @@ class ArchiveSource implements Source
             esc_attr(get_bloginfo('language')),
             esc_html($title),
             esc_url($this->url),
-            Polylang::alternateLinks(),
+            Languages::alternateLinks(),
             $main
         );
     }

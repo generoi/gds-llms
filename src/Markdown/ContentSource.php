@@ -5,7 +5,7 @@ namespace GeneroWP\Llms\Markdown;
 use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\FacetWP;
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Integrations\Languages;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Post;
 use GeneroWP\Llms\Seo\Seo;
@@ -100,7 +100,7 @@ class ContentSource implements Source
             $head .= sprintf('<meta property="og:image" content="%s">', esc_url($image));
         }
         $head .= $this->articleMeta();
-        $head .= Polylang::alternateLinks();
+        $head .= Languages::alternateLinks();
         $head .= WooCommerce::productMeta($post);
         if ($schema) {
             $head .= '<script type="application/ld+json">'.wp_json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG).'</script>';
@@ -149,8 +149,8 @@ class ContentSource implements Source
     }
 
     /**
-     * The front page in any language: Polylang gives each language its own
-     * translation of the page the option names.
+     * The front page in any language: Polylang and WPML give each language its
+     * own translation of the page the option names.
      */
     protected function isFrontPage(): bool
     {
@@ -160,8 +160,6 @@ class ContentSource implements Source
             return false;
         }
 
-        $pages = function_exists('pll_get_post_translations') ? array_map('intval', pll_get_post_translations($front)) : [];
-
-        return in_array($this->post->ID, [$front, ...$pages], true);
+        return in_array($this->post->ID, [$front, ...Languages::postTranslations($front)], true);
     }
 }

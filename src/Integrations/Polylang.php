@@ -192,21 +192,7 @@ class Polylang
      */
     public static function languageName(string $language): string
     {
-        $locale = self::locale($language);
-
-        if (function_exists('locale_get_display_name')) {
-            // Without a bundled translation of gds-llms for the current locale,
-            // the surrounding sentence stays English ("Written in %s."), so
-            // name the language in English too rather than "Written in italiano".
-            $current = get_locale();
-            $displayLocale = __('Written in %s.', 'gds-llms') !== 'Written in %s.' || str_starts_with($current, 'en')
-                ? $current
-                : 'en';
-
-            return locale_get_display_name($locale, $displayLocale) ?: $locale;
-        }
-
-        return $locale;
+        return Languages::languageName($language);
     }
 
     /**
@@ -230,6 +216,34 @@ class Polylang
         }
 
         return $html;
+    }
+
+    /**
+     * Translated post IDs for a post across all languages.
+     *
+     * @return int[]
+     */
+    public static function postTranslations(int $postId): array
+    {
+        if ($postId <= 0 || ! function_exists('pll_get_post_translations')) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map('intval', pll_get_post_translations($postId))));
+    }
+
+    /**
+     * Translated term IDs for a term across all languages.
+     *
+     * @return int[]
+     */
+    public static function termTranslations(int $termId): array
+    {
+        if ($termId <= 0 || ! function_exists('pll_get_term_translations')) {
+            return [];
+        }
+
+        return array_values(array_unique(array_map('intval', pll_get_term_translations($termId))));
     }
 
     /**

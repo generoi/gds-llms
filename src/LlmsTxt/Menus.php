@@ -104,10 +104,10 @@ class Menus
             $items = (array) apply_filters('gds/llms_txt/menu_items', wp_get_nav_menu_items($menuId) ?: [], $location);
 
             foreach ($items as $item) {
-                // Polylang's language switcher: the intro already links every
-                // language's llms.txt. Its dropdown's languages hang off the
+                // Polylang and WPML language switchers: the intro already links
+                // every language's llms.txt. A dropdown's languages hang off the
                 // parent, so skipping that skips them too.
-                if (array_intersect(['lang-item', 'pll-parent-menu-item'], (array) $item->classes)) {
+                if (array_intersect(['lang-item', 'pll-parent-menu-item', 'wpml-ls-item', 'wpml-ls-menu-item'], (array) $item->classes)) {
                     continue;
                 }
 

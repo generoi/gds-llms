@@ -1,0 +1,232 @@
+<?php
+
+namespace GeneroWP\Llms\Tests\Integration;
+
+use GeneroWP\Llms\Integrations\Languages;
+use GeneroWP\Llms\Integrations\Wpml;
+use GeneroWP\Llms\LlmsTxt\Document;
+use GeneroWP\Llms\LlmsTxt\Endpoint;
+use GeneroWP\Llms\Markdown\ContentSource;
+use GeneroWP\Llms\Markdown\Converter;
+use GeneroWP\Llms\Search\Result;
+use WP_Locale_Switcher;
+use WP_UnitTestCase;
+
+/**
+ * Against a fake WPML (tests/stubs/wpml.php), in processes of its own:
+ * defining ICL_SITEPRESS_VERSION makes WPML look active to every later test.
+ *
+ * @runTestsInSeparateProcesses
+ *
+ * @preserveGlobalState disabled
+ */
+class WpmlTest extends WP_UnitTestCase
+{
+    protected WP_Locale_Switcher $originalSwitcher;
+
+    public function set_up(): void
+    {
+        parent::set_up();
+
+        require_once dirname(__DIR__).'/stubs/wpml.php';
+
+        global $wp_locale_switcher;
+        $this->originalSwitcher = $wp_locale_switcher;
+
+        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_FI', 'sv_SE']);
+        $wp_locale_switcher = new WP_Locale_Switcher;
+        $wp_locale_switcher->init();
+
+        // Mirrors a 3-domain WPML site: fi, sv (sv_FI), se (sv_SE) plus a hidden language.
+        $GLOBALS['wpml_languages'] = [
+            'fi' => [
+                'code' => 'fi',
+                'default_locale' => 'fi',
+                'tag' => 'fi',
+                'url' => 'https://example.fi/sivu/',
+                'missing' => 0,
+            ],
+            'sv' => [
+                'code' => 'sv',
+                'default_locale' => 'sv_FI',
+                'tag' => 'sv-FI',
+                'url' => 'https://example-sv.fi/sida/',
+                'missing' => 0,
+            ],
+            'se' => [
+                'code' => 'se',
+                'default_locale' => 'sv_SE',
+                'tag' => 'sv-SE',
+                'url' => 'https://example.se/sida/',
+                'missing' => 0,
+            ],
+            'de' => [
+                'code' => 'de',
+                'default_locale' => 'de_DE',
+                'tag' => 'de-DE',
+                'url' => 'https://example.de/seite/',
+                'missing' => 0,
+            ],
+        ];
+        $GLOBALS['wpml_hidden_languages'] = ['de'];
+        $GLOBALS['wpml_default_language'] = 'fi';
+        $GLOBALS['wpml_current_language'] = 'fi';
+        $GLOBALS['wpml_home_urls'] = [
+            'fi' => 'https://example.fi/',
+            'sv' => 'https://example-sv.fi/',
+            'se' => 'https://example.se/',
+            'de' => 'https://example.de/',
+        ];
+        $GLOBALS['wpml_object_translations'] = [];
+        $GLOBALS['wpml_post_languages'] = [];
+    }
+
+    public function tear_down(): void
+    {
+        restore_current_locale();
+
+        global $wp_locale_switcher;
+        $wp_locale_switcher = $this->originalSwitcher;
+
+        parent::tear_down();
+    }
+
+    public function test_slugs_and_languages_exclude_hidden_languages(): void
+    {
+        $this->assertTrue(Wpml::isActive());
+        $this->assertTrue(Languages::isActive());
+        $this->assertSame(['fi', 'sv', 'se'], Wpml::slugs());
+        $this->assertSame(['fi', 'sv', 'se'], Languages::languages());
+        $this->assertSame('fi', Languages::current());
+        $this->assertSame('sv_FI', Languages::locale('sv'));
+        $this->assertSame('sv_SE', Languages::locale('se'));
+    }
+
+    public function test_current_falls_back_to_default_when_wpml_reports_all(): void
+    {
+        $GLOBALS['wpml_current_language'] = 'all';
+
+        $this->assertSame('fi', Wpml::current());
+    }
+
+    public function test_endpoint_caches_each_wpml_language_separately(): void
+    {
+        $endpoint = new Endpoint;
+
+        $fi = $endpoint->body('fi');
+        $sv = $endpoint->body('sv');
+        $se = $endpoint->body('se');
+
+        $this->assertStringContainsString('Kieli: ', $fi);
+        $this->assertStringContainsString('https://example-sv.fi/llms.txt', $fi);
+        $this->assertStringContainsString('https://example.se/llms.txt', $fi);
+        $this->assertStringNotContainsString('https://example.fi/llms.txt', $fi);
+        $this->assertStringNotContainsString('https://example.de/llms.txt', $fi);
+
+        // sv (sv_FI) falls back to the bundled sv_SE translation while keeping sv_FI as its own locale.
+        $this->assertStringContainsString('Språk: ', $sv);
+        $this->assertStringNotContainsString('Written in', $sv);
+        $this->assertStringContainsString('https://example.fi/llms.txt', $sv);
+        $this->assertStringContainsString('https://example.se/llms.txt', $sv);
+        $this->assertStringNotContainsString('https://example-sv.fi/llms.txt', $sv);
+
+        $this->assertStringContainsString('Språk: ', $se);
+        $this->assertStringContainsString('https://example.fi/llms.txt', $se);
+        $this->assertStringContainsString('https://example-sv.fi/llms.txt', $se);
+        $this->assertStringNotContainsString('https://example.se/llms.txt', $se);
+
+        // Building other languages restores both the WPML language and the WP locale.
+        $this->assertSame('fi', Wpml::current());
+        $this->assertSame('en_US', get_locale());
+    }
+
+    public function test_endpoint_url_handles_query_parameter_languages(): void
+    {
+        $GLOBALS['wpml_home_urls']['sv'] = 'https://example.fi/?lang=sv';
+
+        $this->assertSame('https://example.fi/llms.txt?lang=sv', Endpoint::url('sv'));
+    }
+
+    public function test_alternate_links_and_content_mode_frontmatter_translations(): void
+    {
+        $post = self::factory()->post->create_and_get([
+            'post_type' => 'page',
+            'post_title' => 'Etusivu',
+            'post_content' => '<p>Sisältö.</p>',
+        ]);
+
+        // Mark `se` as missing on this page so only `sv` is emitted.
+        $GLOBALS['wpml_languages']['se']['missing'] = 1;
+
+        $source = new ContentSource($post);
+        $html = $source->html();
+
+        $this->assertStringContainsString('hreflang="sv-FI"', $html);
+        $this->assertStringContainsString('https://example-sv.fi/sida/', $html);
+        $this->assertStringNotContainsString('hreflang="se"', $html);
+        $this->assertStringNotContainsString('hreflang="sv-SE"', $html);
+        $this->assertStringNotContainsString('hreflang="de-DE"', $html);
+
+        $markdown = (new Converter('https://example.fi/sivu/'))->page($html);
+        $this->assertStringContainsString('translations: {"sv-FI":"https://example-sv.fi/sida/md/"}', $markdown);
+    }
+
+    public function test_translated_front_page_uses_site_title_in_content_mode(): void
+    {
+        $fiFront = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Front FI']);
+        $svFront = self::factory()->post->create_and_get(['post_type' => 'page', 'post_title' => 'Front SV']);
+
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $fiFront);
+        update_option('blogname', 'Acme Houses');
+
+        $GLOBALS['wpml_object_translations']['page'][$fiFront] = [
+            'fi' => $fiFront,
+            'sv' => $svFront->ID,
+        ];
+
+        $html = (new ContentSource($svFront))->html();
+        $this->assertStringContainsString('<title>Acme Houses</title>', $html);
+    }
+
+    public function test_wpml_menu_language_switcher_items_are_skipped(): void
+    {
+        register_nav_menu('primary_navigation', 'Primary');
+        $menuId = wp_create_nav_menu('Primary');
+        $pageId = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'About']);
+
+        wp_update_nav_menu_item($menuId, 0, [
+            'menu-item-title' => 'About',
+            'menu-item-object' => 'page',
+            'menu-item-object-id' => $pageId,
+            'menu-item-type' => 'post_type',
+            'menu-item-status' => 'publish',
+        ]);
+        wp_update_nav_menu_item($menuId, 0, [
+            'menu-item-title' => 'Svenska',
+            'menu-item-url' => 'https://example-sv.fi/',
+            'menu-item-type' => 'custom',
+            'menu-item-classes' => 'wpml-ls-item wpml-ls-menu-item',
+            'menu-item-status' => 'publish',
+        ]);
+
+        set_theme_mod('nav_menu_locations', ['primary_navigation' => $menuId]);
+
+        $body = (new Document)->build('fi');
+        $this->assertStringContainsString('[About]', $body);
+        $this->assertStringNotContainsString('[Svenska](https://example-sv.fi/)', $body);
+    }
+
+    public function test_search_result_is_enriched_with_wpml_post_language(): void
+    {
+        $post = self::factory()->post->create_and_get(['post_title' => 'Talomalli']);
+        $GLOBALS['wpml_post_languages'][$post->ID] = 'sv';
+
+        $result = Wpml::searchResult(
+            new Result(id: $post->ID, title: 'Talomalli', url: 'https://example-sv.fi/talomalli/', type: 'post'),
+            $post,
+        );
+
+        $this->assertSame('sv', $result->language);
+    }
+}

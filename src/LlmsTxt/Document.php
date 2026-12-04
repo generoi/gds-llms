@@ -3,7 +3,7 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Integrations\Languages;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\JsonLd;
@@ -57,15 +57,7 @@ class Document
      */
     public function build(string $language): string
     {
-        $switched = switch_to_locale(Polylang::locale($language));
-
-        try {
-            return $this->buildInLocale($language);
-        } finally {
-            if ($switched) {
-                restore_previous_locale();
-            }
-        }
+        return Languages::withLanguage($language, fn () => $this->buildInLocale($language));
     }
 
     protected function buildInLocale(string $language): string
@@ -78,7 +70,7 @@ class Document
          * `network`), a section renamed, reordered, added or dropped.
          *
          * @param  DocumentArray  $document
-         * @param  string  $language  Polylang slug, or '' without Polylang.
+         * @param  string  $language  Language slug/code, or '' on a single-language site.
          */
         $document = apply_filters('gds/llms_txt/document', $this->document($language), $language);
 
@@ -269,7 +261,7 @@ class Document
     {
         return array_filter([
             /* translators: %s: language name */
-            'language' => sprintf(__('Written in %s.', 'gds-llms'), Polylang::languageName($language)),
+            'language' => sprintf(__('Written in %s.', 'gds-llms'), Languages::languageName($language)),
             'translations' => $this->translationsSentence($language),
             'markdown' => $this->markdownSentence(),
             'search' => Search::sentence(),
@@ -294,9 +286,9 @@ class Document
     {
         $links = [];
 
-        foreach (Polylang::languages() as $other) {
+        foreach (Languages::languages() as $other) {
             if ($other !== '' && $other !== $language) {
-                $links[] = sprintf('[%s](%s)', Polylang::languageName($other), Format::linkUrl(Endpoint::url($other)));
+                $links[] = sprintf('[%s](%s)', Languages::languageName($other), Format::linkUrl(Endpoint::url($other)));
             }
         }
 
@@ -353,7 +345,7 @@ class Document
 
             $link = sprintf('[%s](%s)', Format::linkLabel($name), Format::linkUrl(get_home_url($blogId)));
             /* translators: 1: site link, 2: language name */
-            $links[] = $locale ? sprintf(__('%1$s in %2$s', 'gds-llms'), $link, Polylang::languageName($locale)) : $link;
+            $links[] = $locale ? sprintf(__('%1$s in %2$s', 'gds-llms'), $link, Languages::languageName($locale)) : $link;
         }
 
         /* translators: %s: list of site links */

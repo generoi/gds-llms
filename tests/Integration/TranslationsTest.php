@@ -28,7 +28,7 @@ class TranslationsTest extends WP_UnitTestCase
         global $wp_locale_switcher;
         $this->originalSwitcher = $wp_locale_switcher;
 
-        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_SE', 'it_IT']);
+        add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_SE', 'sv_FI', 'it_IT']);
         $wp_locale_switcher = new WP_Locale_Switcher;
         $wp_locale_switcher->init();
     }
@@ -76,6 +76,20 @@ class TranslationsTest extends WP_UnitTestCase
 
         $this->assertStringContainsString('Språk: ', $body);
         $this->assertStringNotContainsString('Written in', $body);
+        $this->assertSame('en_US', get_locale());
+    }
+
+    public function test_regional_locale_falls_back_to_bundled_language(): void
+    {
+        $body = (new Document)->build('sv_FI');
+
+        $this->assertStringContainsString('Språk: ', $body);
+        $this->assertStringNotContainsString('Written in', $body);
+
+        if (function_exists('locale_get_display_name')) {
+            $this->assertStringContainsString(locale_get_display_name('sv_FI', 'sv_FI'), $body);
+        }
+
         $this->assertSame('en_US', get_locale());
     }
 
