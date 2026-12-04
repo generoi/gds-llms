@@ -6,6 +6,7 @@ use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Languages\PolylangProvider;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Search\Filter;
+use GeneroWP\Llms\Search\Request;
 use GeneroWP\Llms\Search\WordPressProvider;
 use PLL_Language;
 use WP_UnitTestCase;
@@ -83,5 +84,92 @@ class PolylangTest extends WP_UnitTestCase
             'Search. It searches every language; add &lang=fi to search one (fi, sv).',
             $ad['instructions'],
         );
+    }
+
+    public function test_search_query_args_exclude_inactive_languages_when_unfiltered(): void
+    {
+        $provider = new PolylangProvider;
+        $request = new Request(query: 'test', filters: []);
+
+        $args = $provider->searchQueryArgs(['post_type' => ['post', 'page']], $request);
+
+        $this->assertSame('', $args['lang']);
+        $this->assertSame([[
+            'taxonomy' => 'language',
+            'field' => 'slug',
+            'terms' => ['en'],
+            'operator' => 'NOT IN',
+        ]], $args['tax_query']);
+    }
+
+    public function test_search_query_args_preserve_or_tax_query_when_excluding_inactive_languages(): void
+    {
+        $provider = new PolylangProvider;
+        $request = new Request(query: 'test', filters: []);
+        $existing = [
+            'relation' => 'OR',
+            ['taxonomy' => 'category', 'field' => 'slug', 'terms' => ['news']],
+            ['taxonomy' => 'post_tag', 'field' => 'slug', 'terms' => ['featured']],
+        ];
+
+        $args = $provider->searchQueryArgs(['tax_query' => $existing], $request);
+
+        $this->assertSame('AND', $args['tax_query']['relation']);
+        $this->assertSame('NOT IN', $args['tax_query'][0]['operator']);
+        $this->assertSame(['en'], $args['tax_query'][0]['terms']);
+        $this->assertSame($existing, $args['tax_query'][1]);
+    }
+
+    public function test_search_query_args_skip_exclusion_when_specific_language_requested(): void
+    {
+        $provider = new PolylangProvider;
+        $request = new Request(query: 'test', filters: ['lang' => 'fi']);
+
+        $args = $provider->searchQueryArgs(['post_type' => ['post']], $request);
+
+        $this->assertSame('fi', $args['lang']);
+        $this->assertArrayNotHasKey('tax_query', $args);
+    }
+
+    public function test_search_query_args_detect_inactive_languages_from_language_taxonomy(): void
+    {
+        register_taxonomy('language', 'post');
+        wp_insert_term('Suomi', 'language', ['slug' => 'fi']);
+        wp_insert_term('Svenska', 'language', ['slug' => 'sv']);
+
+        // Simulate Polylang Pro's Languages_Proxy stripping `sv` for anonymous visitors.
+        $GLOBALS['pll_languages'] = [
+            new PLL_Language('fi', 'fi', true),
+        ];
+
+        $provider = new PolylangProvider;
+        $args = $provider->searchQueryArgs([], new Request(query: 'test', filters: []));
+
+        $this->assertSame('', $args['lang']);
+        $this->assertSame([[
+            'taxonomy' => 'language',
+            'field' => 'slug',
+            'terms' => ['sv'],
+            'operator' => 'NOT IN',
+        ]], $args['tax_query']);
+    }
+
+    public function test_search_post_visible_rejects_inactive_language_and_allows_active_or_untranslated(): void
+    {
+        $fiPostId = self::factory()->post->create(['post_title' => 'Finnish']);
+        $enPostId = self::factory()->post->create(['post_title' => 'Inactive English']);
+        $untranslatedPostId = self::factory()->post->create(['post_title' => 'Untranslated']);
+
+        $GLOBALS['pll_post_languages'] = [
+            $fiPostId => 'fi',
+            $enPostId => 'en',
+        ];
+
+        $provider = new PolylangProvider;
+
+        $this->assertTrue($provider->searchPostVisible(true, get_post($fiPostId)));
+        $this->assertFalse($provider->searchPostVisible(true, get_post($enPostId)));
+        $this->assertTrue($provider->searchPostVisible(true, get_post($untranslatedPostId)));
+        $this->assertFalse($provider->searchPostVisible(false, get_post($fiPostId)));
     }
 }

@@ -38,6 +38,11 @@ function pll_default_language(): string|false
     return $GLOBALS['pll_default_language'] ?? false;
 }
 
+function pll_get_post_language(int $post_id, string $field = 'slug'): string|false
+{
+    return $GLOBALS['pll_post_languages'][$post_id] ?? false;
+}
+
 function PLL(): object
 {
     return (object) [

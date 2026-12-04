@@ -19,6 +19,7 @@ class PolylangProvider extends AbstractProvider
     {
         add_filter('gds/llms/search_filters', [$this, 'searchFilters'], 10, 2);
         add_filter('gds/llms/search_query_args', [$this, 'searchQueryArgs'], 10, 2);
+        add_filter('gds/llms/search_post_visible', [$this, 'searchPostVisible'], 10, 2);
         add_filter('gds/llms/search_advertisement', [$this, 'searchAdvertisement']);
         add_filter('gds/llms/search_sentence', [$this, 'searchSentence'], 10, 2);
     }
@@ -53,20 +54,71 @@ class PolylangProvider extends AbstractProvider
     }
 
     /**
-     * Default Polylang search queries to every language (`'lang' => ''`) unless
-     * a specific `lang` filter was passed.
+     * Default Polylang search queries to every active language (`'lang' => ''`)
+     * unless a specific `lang` filter was passed, excluding posts assigned to
+     * deactivated Polylang Pro languages while keeping untranslated post types.
      *
      * @param  array<string, mixed>  $args
      * @return array<string, mixed>
      */
     public function searchQueryArgs(array $args, Request $request): array
     {
-        if ($this->isActive() && ! array_key_exists('lang', $args)) {
+        if (! $this->isActive()) {
+            return $args;
+        }
+
+        if (! array_key_exists('lang', $args)) {
             $lang = $request->filter('lang', '');
             $args['lang'] = is_string($lang) ? $lang : '';
         }
 
+        if ($args['lang'] !== '') {
+            return $args;
+        }
+
+        $inactive = $this->inactiveSlugs();
+        if ($inactive === []) {
+            return $args;
+        }
+
+        $exclude = [
+            'taxonomy' => 'language',
+            'field' => 'slug',
+            'terms' => $inactive,
+            'operator' => 'NOT IN',
+        ];
+
+        $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
+        if (($taxQuery['relation'] ?? null) === 'OR') {
+            $args['tax_query'] = [
+                'relation' => 'AND',
+                $exclude,
+                $taxQuery,
+            ];
+        } else {
+            $taxQuery[] = $exclude;
+            $args['tax_query'] = $taxQuery;
+        }
+
         return $args;
+    }
+
+    /**
+     * Hide posts in deactivated Polylang Pro languages from search results
+     * even when a provider (such as Relevanssi) bypasses `tax_query`.
+     */
+    public function searchPostVisible(bool $visible, WP_Post $post): bool
+    {
+        if (! $visible || ! $this->isActive()) {
+            return $visible;
+        }
+
+        $language = $this->postLanguage($post);
+        if ($language === '') {
+            return true;
+        }
+
+        return in_array($language, $this->slugs(), true);
     }
 
     /**
@@ -176,7 +228,7 @@ class PolylangProvider extends AbstractProvider
 
     public function postLanguage(WP_Post $post): string
     {
-        if (! $this->isActive()) {
+        if (! $this->isActive() || ! function_exists('pll_get_post_language')) {
             return '';
         }
 
@@ -239,6 +291,53 @@ class PolylangProvider extends AbstractProvider
             PLL()->model->get_languages_list(),
             static fn (\PLL_Language $language): bool => ! empty($language->active),
         ));
+    }
+
+    /**
+     * Slugs of languages deactivated in Polylang Pro.
+     *
+     * Checks both `get_languages_list()` (which retains inactive languages with
+     * `active = false` for editors and WP-CLI) and the `language` taxonomy
+     * itself (because Polylang Pro's `Languages_Proxy` strips inactive
+     * languages from `get_languages_list()` for anonymous visitors).
+     *
+     * @return string[]
+     */
+    protected function inactiveSlugs(): array
+    {
+        if (! $this->isActive()) {
+            return [];
+        }
+
+        $active = $this->slugs();
+        $inactive = [];
+
+        if (function_exists('PLL') && isset(PLL()->model)) {
+            foreach (PLL()->model->get_languages_list() as $language) {
+                if (empty($language->active) && $language->slug !== '') {
+                    $inactive[] = (string) $language->slug;
+                }
+            }
+        }
+
+        if (taxonomy_exists('language')) {
+            $terms = get_terms([
+                'taxonomy' => 'language',
+                'hide_empty' => false,
+                'fields' => 'slugs',
+                'lang' => '',
+            ]);
+
+            if (is_array($terms)) {
+                foreach ($terms as $slug) {
+                    if ($slug !== '' && ! in_array($slug, $active, true)) {
+                        $inactive[] = $slug;
+                    }
+                }
+            }
+        }
+
+        return array_values(array_unique($inactive));
     }
 
     protected function language(string $language): \PLL_Language|false
