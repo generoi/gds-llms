@@ -3,7 +3,7 @@
 namespace GeneroWP\Llms\LlmsTxt;
 
 use GeneroWP\Llms\Format;
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use WP_Term;
 
@@ -141,9 +141,7 @@ class Catalogue
             'exclude' => $taxonomy === 'product_cat' ? $this->defaultCategories() : [],
         ];
 
-        if ($language && Polylang::isActive()) {
-            $args['lang'] = $language;
-        }
+        $args = Languages::termQueryArgs($args, $language);
 
         $terms = get_terms($args);
 
@@ -155,8 +153,8 @@ class Catalogue
     }
 
     /**
-     * WooCommerce's default product category, in every language: Polylang
-     * gives each language its own term, and the option holds only one.
+     * WooCommerce's default product category, in every language: Polylang and
+     * WPML give each language its own term, and the option holds only one.
      *
      * @return int[]
      */
@@ -164,11 +162,11 @@ class Catalogue
     {
         $default = (int) get_option('default_product_cat');
 
-        if (! $default || ! function_exists('pll_get_term_translations')) {
+        if (! $default) {
             return [$default];
         }
 
-        return array_values(array_unique([$default, ...array_map('intval', pll_get_term_translations($default))]));
+        return array_values(array_unique([$default, ...Languages::termTranslations($default, 'product_cat')]));
     }
 
     protected function termLink(WP_Term $term): string

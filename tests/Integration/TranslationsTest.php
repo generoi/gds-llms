@@ -28,6 +28,8 @@ class TranslationsTest extends WP_UnitTestCase
         global $wp_locale_switcher;
         $this->originalSwitcher = $wp_locale_switcher;
 
+        // Deliberately omit sv_FI: WordPress.org ships no sv_FI core pack, so
+        // sv_FI must fall back to switching to the bundled sv_SE locale.
         add_filter('get_available_languages', fn (array $languages) => [...$languages, 'fi', 'sv_SE', 'it_IT']);
         $wp_locale_switcher = new WP_Locale_Switcher;
         $wp_locale_switcher->init();
@@ -76,6 +78,20 @@ class TranslationsTest extends WP_UnitTestCase
 
         $this->assertStringContainsString('Språk: ', $body);
         $this->assertStringNotContainsString('Written in', $body);
+        $this->assertSame('en_US', get_locale());
+    }
+
+    public function test_regional_locale_falls_back_to_bundled_language(): void
+    {
+        $body = (new Document)->build('sv_FI');
+
+        $this->assertStringContainsString('Språk: ', $body);
+        $this->assertStringNotContainsString('Written in', $body);
+
+        if (function_exists('locale_get_display_name')) {
+            $this->assertStringContainsString(locale_get_display_name('sv_FI', 'sv_SE'), $body);
+        }
+
         $this->assertSame('en_US', get_locale());
     }
 

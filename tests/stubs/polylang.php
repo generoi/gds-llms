@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The slice of Polylang / Polylang Pro that Integrations\Polylang reads:
+ * The slice of Polylang / Polylang Pro that Languages\PolylangProvider reads:
  * languages from $GLOBALS['pll_languages'] (including deactivated ones with
  * active = false, as Polylang Pro returns them in WP-CLI and for editors),
  * current/default language slugs, and per-language translation URLs from

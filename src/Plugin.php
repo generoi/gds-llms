@@ -38,8 +38,8 @@ class Plugin
         Integrations\WooCommerce::register();
         Integrations\GeneroCmp::register();
         Integrations\Cookiebot::register();
-        Integrations\Polylang::register();
         Integrations\Relevanssi::register();
+        Languages\Languages::register();
         Seo\Seo::register();
 
         (new LlmsTxt\Endpoint)->register();

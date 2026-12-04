@@ -2,7 +2,8 @@
 
 namespace GeneroWP\Llms\Tests\Plugins;
 
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Languages\Languages;
+use GeneroWP\Llms\Languages\PolylangProvider;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Search\Endpoint as Search;
 
@@ -29,13 +30,14 @@ class PolylangPluginTest extends PluginTestCase
 
     public function test_real_polylang_languages_search_and_canonical_redirect(): void
     {
-        $this->assertTrue(Polylang::isActive());
-        $slugs = Polylang::slugs();
+        $this->assertTrue(Languages::isActive());
+        $this->assertInstanceOf(PolylangProvider::class, Languages::active());
+        $slugs = Languages::slugs();
         $this->assertContains('en', $slugs);
         $this->assertContains('fi', $slugs);
-        $this->assertSame('fi', Polylang::locale('fi'));
-        $this->assertSame('en_US', Polylang::locale('en'));
-        $this->assertNotSame('', Polylang::homeUrl('fi'));
+        $this->assertSame('fi', Languages::locale('fi'));
+        $this->assertSame('en_US', Languages::locale('en'));
+        $this->assertNotSame('', Languages::homeUrl('fi'));
 
         $enPost = self::factory()->post->create_and_get([
             'post_title' => 'Water Pump Guide',

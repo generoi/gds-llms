@@ -6,7 +6,7 @@ use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Integrations\CacheTags;
 use GeneroWP\Llms\Integrations\Kinsta;
-use GeneroWP\Llms\Integrations\Polylang;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Robots;
 use GeneroWP\Llms\Seo\Seo;
 
@@ -49,7 +49,6 @@ class Endpoint
         'show_on_front',
         'page_on_front',
         'permalink_structure',
-        'polylang',
         'woocommerce_currency',
         'woocommerce_prices_include_tax',
         'woocommerce_feature_ucp_enabled',
@@ -107,7 +106,10 @@ class Endpoint
      */
     public static function url(string $language): string
     {
-        return Polylang::homeUrl($language).'llms.txt';
+        $home = Languages::homeUrl($language);
+        $parts = explode('?', $home, 2);
+
+        return trailingslashit($parts[0]).'llms.txt'.(($parts[1] ?? '') !== '' ? '?'.$parts[1] : '');
     }
 
     public function addRewriteRule(): void
@@ -116,9 +118,10 @@ class Endpoint
             return;
         }
 
-        // Polylang reads the language from the URL prefix on its own, so the rule
-        // only has to accept one for /fi/llms.txt to be built in Finnish.
-        $prefixes = Polylang::slugs();
+        // Polylang and WPML read the language from the URL prefix (or domain)
+        // on their own, so the rule only has to accept an optional prefix for
+        // /fi/llms.txt to be built in that language.
+        $prefixes = Languages::slugs();
         $prefix = $prefixes ? '(?:(?:'.implode('|', array_map(fn ($slug) => preg_quote($slug, '#'), $prefixes)).')/)?' : '';
 
         add_rewrite_rule('^'.$prefix.'llms\.txt$', 'index.php?'.self::QUERY_VAR.'=1', 'top');
@@ -139,7 +142,7 @@ class Endpoint
             return;
         }
 
-        $version = self::REWRITE_VERSION.':'.implode(',', Polylang::slugs());
+        $version = self::REWRITE_VERSION.':'.implode(',', Languages::slugs());
 
         if (get_option(self::REWRITE_VERSION_OPTION) !== $version) {
             flush_rewrite_rules(false);
@@ -164,7 +167,7 @@ class Endpoint
             return;
         }
 
-        $language = Polylang::current();
+        $language = Languages::current();
         $response = $this->response($language);
 
         status_header(200);
@@ -263,6 +266,7 @@ class Endpoint
             $files = [
                 ...(glob(__DIR__.'/*.php') ?: []),
                 ...(glob($src.'/Integrations/*.php') ?: []),
+                ...(glob($src.'/Languages/*.php') ?: []),
                 ...(glob($src.'/Seo/*.php') ?: []),
                 ...(glob($src.'/Search/*.php') ?: []),
                 ...(glob(dirname($src).'/resources/lang/*') ?: []),
@@ -281,7 +285,7 @@ class Endpoint
     public function flushCache(): void
     {
         $urls = [];
-        foreach (Polylang::languages() as $language) {
+        foreach (Languages::languages() as $language) {
             delete_transient($this->cacheKey($language));
             $urls[] = self::url($language);
         }
@@ -490,7 +494,7 @@ class Endpoint
      */
     public function flushForOption(string $option): void
     {
-        if (in_array($option, self::OPTIONS, true) || $option === 'theme_mods_'.get_stylesheet() || Seo::watchesOption($option)) {
+        if (in_array($option, self::OPTIONS, true) || $option === 'theme_mods_'.get_stylesheet() || Seo::watchesOption($option) || Languages::watchesOption($option)) {
             $this->scheduleFlush();
         }
     }
