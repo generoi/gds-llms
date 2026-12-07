@@ -615,7 +615,8 @@ class Endpoint
 
         $meta = [];
         if ($response->total >= 0) {
-            $meta[] = Format::resultCount($response->total, $response->page, max(1, $response->pages));
+            $visiblePages = max(1, min($response->pages, self::maxPage()));
+            $meta[] = Format::resultCount($response->total, $response->page, $visiblePages);
         }
         if (($active = $this->activeFiltersLine($request)) !== '') {
             $meta[] = $active;

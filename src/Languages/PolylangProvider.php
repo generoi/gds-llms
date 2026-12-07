@@ -84,13 +84,24 @@ class PolylangProvider extends AbstractProvider
             $usesRelevanssi = $provider instanceof RelevanssiProvider
                 && $request->query !== ''
                 && Relevanssi::isActive();
+            $hasUntranslated = $this->hasUntranslatedPostType($args);
 
-            if (! $usesRelevanssi && taxonomy_exists('language') && $this->hasUntranslatedPostType($args)) {
+            // Rewrite `$args['lang']` to an explicit `language` `tax_query` in
+            // two cases:
+            // 1. Relevanssi keyword searches: RelevanssiProvider calls
+            //    `parse_query()` + `relevanssi_do_query()` without firing
+            //    `pre_get_posts`, so Polylang's `PLL_Query` never translates
+            //    `$args['lang']` into a taxonomy query and Relevanssi returns
+            //    results from every language.
+            // 2. WP_Query-backed searches with untranslated post types:
+            //    `PLL_Query` otherwise drops untranslated posts on the default
+            //    language or strips `lang` when only untranslated types match.
+            if (taxonomy_exists('language') && ($usesRelevanssi || $hasUntranslated)) {
                 $lang = (string) $args['lang'];
                 $default = function_exists('pll_default_language') ? (string) pll_default_language() : '';
                 $args['lang'] = '';
 
-                $clause = $lang === $default
+                $clause = $hasUntranslated && $lang === $default
                     ? [
                         'relation' => 'OR',
                         [
