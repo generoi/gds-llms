@@ -6,6 +6,7 @@ use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Languages\PolylangProvider;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Search\Filter;
+use GeneroWP\Llms\Search\RelevanssiProvider;
 use GeneroWP\Llms\Search\Request;
 use GeneroWP\Llms\Search\WordPressProvider;
 use PLL_Language;
@@ -255,5 +256,23 @@ class PolylangTest extends WP_UnitTestCase
 
         $this->assertSame('sv', $args['lang']);
         $this->assertArrayNotHasKey('tax_query', $args);
+    }
+
+    public function test_search_query_args_rewrite_lang_for_relevanssi_keyword_search(): void
+    {
+        require_once dirname(__DIR__).'/stubs/relevanssi.php';
+        register_taxonomy('language', ['page']);
+        $GLOBALS['pll_translated_post_types'] = ['page'];
+
+        $provider = new PolylangProvider;
+        $request = new Request(query: 'sense', filters: ['lang' => 'en']);
+        $args = $provider->searchQueryArgs(['post_type' => ['page']], $request, new RelevanssiProvider);
+
+        $this->assertSame('', $args['lang']);
+        $this->assertSame([[
+            'taxonomy' => 'language',
+            'field' => 'slug',
+            'terms' => ['en'],
+        ]], $args['tax_query']);
     }
 }

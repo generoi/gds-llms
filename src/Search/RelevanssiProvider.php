@@ -28,7 +28,24 @@ class RelevanssiProvider extends WordPressProvider
 
         $query = new WP_Query;
         $query->parse_query($args);
-        Relevanssi::query($query);
+
+        $explicitLang = $request->filter('lang', '');
+        $disableAllLanguages = is_string($explicitLang) && $explicitLang !== ''
+            ? static fn (): string => 'off'
+            : null;
+
+        if ($disableAllLanguages !== null) {
+            add_filter('pre_option_relevanssi_polylang_all_languages', $disableAllLanguages, PHP_INT_MAX);
+        }
+
+        try {
+            Relevanssi::query($query);
+        } finally {
+            if ($disableAllLanguages !== null) {
+                remove_filter('pre_option_relevanssi_polylang_all_languages', $disableAllLanguages, PHP_INT_MAX);
+            }
+        }
+
         $query->posts = array_values(array_filter(array_map([self::class, 'hydratePost'], $query->posts)));
 
         return $query;
