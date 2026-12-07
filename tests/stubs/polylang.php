@@ -43,6 +43,15 @@ function pll_get_post_language(int $post_id, string $field = 'slug'): string|fal
     return $GLOBALS['pll_post_languages'][$post_id] ?? false;
 }
 
+function pll_is_translated_post_type(string $post_type): bool
+{
+    if (! isset($GLOBALS['pll_translated_post_types'])) {
+        return true;
+    }
+
+    return in_array($post_type, $GLOBALS['pll_translated_post_types'], true);
+}
+
 function PLL(): object
 {
     return (object) [
