@@ -6,6 +6,7 @@ use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\CacheControl;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\CacheTags;
+use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Converter;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\Listings;
@@ -282,7 +283,11 @@ class Endpoint
         foreach ($result['headers'] as $name => $value) {
             header($name.': '.$value);
         }
-        CacheControl::send(CacheControl::searchValue());
+        if (is_user_logged_in() || is_preview()) {
+            nocache_headers();
+        } else {
+            CacheControl::send(CacheControl::searchValue(), replacePublic: true);
+        }
 
         // Tags only: a row per query in sage-cachetags' store would grow it
         // without limit, so a cache that purges by URL lets these expire.
@@ -958,6 +963,8 @@ class Endpoint
         return 'res:'.md5(wp_json_encode([
             'g' => self::cacheGeneration(),
             'p' => $provider::class,
+            'l' => Languages::current(),
+            'h' => (string) wp_parse_url(home_url('/'), PHP_URL_HOST),
             'q' => mb_strtolower($request->query),
             'pg' => $request->page,
             'pp' => $request->perPage,

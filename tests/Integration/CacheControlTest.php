@@ -31,4 +31,32 @@ class CacheControlTest extends WP_UnitTestCase
         add_filter('gds/llms/cache_control', '__return_empty_string', 20);
         $this->assertSame('', CacheControl::value());
     }
+
+    public function test_search_responses_get_short_edge_policy(): void
+    {
+        $this->assertSame('public, max-age=0, s-maxage=300', CacheControl::searchValue());
+
+        add_filter('gds/llms/search_cache_control', fn () => 'public, max-age=0, s-maxage=60');
+        $this->assertSame('public, max-age=0, s-maxage=60', CacheControl::searchValue());
+    }
+
+    public function test_should_send_defers_to_existing_header_unless_replacing_public(): void
+    {
+        $publicWeek = ['Content-Type: text/markdown', 'Cache-Control: public, max-age=60, s-maxage=604800'];
+
+        $this->assertTrue(CacheControl::shouldSend([]));
+        $this->assertFalse(CacheControl::shouldSend($publicWeek));
+        $this->assertTrue(CacheControl::shouldSend($publicWeek, replacePublic: true));
+    }
+
+    public function test_should_send_never_overrides_private_or_nocache_headers(): void
+    {
+        foreach ([
+            ['Cache-Control: no-cache, must-revalidate, max-age=0'],
+            ['cache-control: no-store'],
+            ['Cache-Control: private, max-age=60'],
+        ] as $headers) {
+            $this->assertFalse(CacheControl::shouldSend($headers, replacePublic: true));
+        }
+    }
 }

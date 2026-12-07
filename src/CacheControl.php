@@ -27,12 +27,46 @@ class CacheControl
 
     /**
      * @param  string|null  $value  the policy to send, value()'s by default
+     * @param  bool  $replacePublic  replace an already-sent public Cache-Control
+     *                               header (e.g. a theme's long-lived send_headers policy on /.well-known/search)
+     *                               while still respecting private / no-cache / no-store headers
      */
-    public static function send(?string $value = null): void
+    public static function send(?string $value = null, bool $replacePublic = false): void
     {
-        if (($value ??= self::value()) !== '' && ! self::isSet()) {
-            header('Cache-Control: '.$value);
+        if (($value ??= self::value()) === '') {
+            return;
         }
+
+        if (! self::shouldSend(headers_list(), $replacePublic)) {
+            return;
+        }
+
+        header('Cache-Control: '.$value, true);
+    }
+
+    /**
+     * Whether Cache-Control should be emitted given the currently queued headers.
+     *
+     * @param  string[]  $headers
+     */
+    public static function shouldSend(array $headers, bool $replacePublic = false): bool
+    {
+        $existing = self::existingValues($headers);
+        if ($existing === []) {
+            return true;
+        }
+
+        if (! $replacePublic) {
+            return false;
+        }
+
+        foreach ($existing as $headerValue) {
+            if (preg_match('/\b(private|no-cache|no-store)\b/i', $headerValue)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -70,14 +104,24 @@ class CacheControl
         return (string) apply_filters('gds/llms/search_cache_control', self::SEARCH);
     }
 
-    protected static function isSet(): bool
+    /**
+     * @param  string[]  $headers
+     * @return string[]
+     */
+    protected static function existingValues(array $headers): array
     {
-        foreach (headers_list() as $header) {
+        $values = [];
+        foreach ($headers as $header) {
             if (stripos($header, 'cache-control:') === 0) {
-                return true;
+                $values[] = trim(substr($header, strlen('cache-control:')));
             }
         }
 
-        return false;
+        return $values;
+    }
+
+    protected static function isSet(): bool
+    {
+        return self::existingValues(headers_list()) !== [];
     }
 }
