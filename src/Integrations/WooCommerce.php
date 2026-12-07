@@ -195,25 +195,60 @@ class WooCommerce
     }
 
     /**
-     * Whether the shop takes orders. WooCommerce also runs product catalogues,
-     * often with prices imported from an ERP, that have no cart or checkout
-     * to buy them through.
+     * Whether the shop takes orders. WooCommerce also runs product catalogues
+     * that have no cart or checkout to buy them through, or still have
+     * published default cart/checkout pages even when purchasing is disabled.
      */
     public static function sells(): bool
     {
-        if (! function_exists('WC')) {
-            return false;
-        }
+        $sells = false;
 
-        foreach (['cart', 'checkout'] as $page) {
-            $id = wc_get_page_id($page);
+        if (function_exists('WC')) {
+            $sells = true;
+            foreach (['cart', 'checkout'] as $page) {
+                $id = wc_get_page_id($page);
 
-            if ($id <= 0 || get_post_status($id) !== 'publish') {
-                return false;
+                if ($id <= 0 || get_post_status($id) !== 'publish') {
+                    $sells = false;
+                    break;
+                }
             }
         }
 
-        return true;
+        /**
+         * Whether the WooCommerce store sells online (has cart/checkout).
+         * Return false on WooCommerce product catalogues that still have
+         * published default cart/checkout pages.
+         *
+         * @param  bool  $sells
+         */
+        return (bool) apply_filters('gds/llms/woocommerce_sells', $sells);
+    }
+
+    /**
+     * Whether commerce-only search filters and sorts (price, stock, sale,
+     * popularity, rating) should be registered for products.
+     */
+    protected static function showsCommerceSearch(): bool
+    {
+        if (self::isActive()) {
+            return self::sells();
+        }
+
+        return (bool) apply_filters('gds/llms/woocommerce_sells', true);
+    }
+
+    /**
+     * Whether WooCommerce product review ratings are enabled.
+     */
+    protected static function ratingsEnabled(): bool
+    {
+        if (function_exists('wc_review_ratings_enabled')) {
+            return (bool) wc_review_ratings_enabled();
+        }
+
+        return get_option('woocommerce_enable_reviews', 'yes') === 'yes'
+            && get_option('woocommerce_enable_review_rating', 'yes') === 'yes';
     }
 
     /**
@@ -228,7 +263,7 @@ class WooCommerce
      */
     public static function priceText(WP_Post $post): string
     {
-        if ($post->post_type !== 'product' || ! self::isActive() || ! ($product = wc_get_product($post))) {
+        if ($post->post_type !== 'product' || ! self::isActive() || ! self::sells() || ! ($product = wc_get_product($post))) {
             return '';
         }
 
@@ -302,10 +337,12 @@ class WooCommerce
             return '';
         }
 
+        $sells = self::sells();
+
         $tags = [
-            'product:price:amount' => self::displayPrice($product),
-            'product:price:currency' => $product->get_price() === '' ? '' : get_woocommerce_currency(),
-            'product:availability' => self::availability($product),
+            'product:price:amount' => $sells ? self::displayPrice($product) : '',
+            'product:price:currency' => $sells && $product->get_price() !== '' ? get_woocommerce_currency() : '',
+            'product:availability' => $sells ? self::availability($product) : '',
             'product:retailer_item_id' => $product->get_sku(),
         ];
 
@@ -320,7 +357,7 @@ class WooCommerce
             }
         }
 
-        $ucpEnabled = self::isUcpEnabled();
+        $ucpEnabled = $sells && self::isUcpEnabled();
         if ($ucpEnabled) {
             $head .= sprintf('<meta name="gds-llms:ucp" content="%s">', esc_url(home_url('/.well-known/ucp')));
         }
@@ -417,97 +454,99 @@ class WooCommerce
             postTypes: ['product'],
         );
 
-        $filters[] = Filter::number(
-            name: 'min_price',
-            label: 'Minimum price',
-            description: 'Minimum product price',
-            apply: static function (array $args, float $value): array {
-                if (self::canUseLookupTable($args)) {
-                    return self::addLookupConstraint($args, 'min_price', $value);
-                }
+        if (self::showsCommerceSearch()) {
+            $filters[] = Filter::number(
+                name: 'min_price',
+                label: 'Minimum price',
+                description: 'Minimum product price',
+                apply: static function (array $args, float $value): array {
+                    if (self::canUseLookupTable($args)) {
+                        return self::addLookupConstraint($args, 'min_price', $value);
+                    }
 
-                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                $metaQuery[] = [
-                    'key' => '_price',
-                    'value' => $value,
-                    'compare' => '>=',
-                    'type' => 'DECIMAL(10,2)',
-                ];
-                $args['meta_query'] = $metaQuery;
-
-                return $args;
-            },
-            postTypes: ['product'],
-        );
-
-        $filters[] = Filter::number(
-            name: 'max_price',
-            label: 'Maximum price',
-            description: 'Maximum product price',
-            apply: static function (array $args, float $value): array {
-                if (self::canUseLookupTable($args)) {
-                    return self::addLookupConstraint($args, 'max_price', $value);
-                }
-
-                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                $metaQuery[] = [
-                    'key' => '_price',
-                    'value' => $value,
-                    'compare' => '<=',
-                    'type' => 'DECIMAL(10,2)',
-                ];
-                $args['meta_query'] = $metaQuery;
-
-                return $args;
-            },
-            postTypes: ['product'],
-        );
-
-        $filters[] = Filter::boolean(
-            name: 'in_stock',
-            label: 'In stock',
-            description: 'Only products in stock',
-            apply: static function (array $args, bool $value): array {
-                if (self::canUseLookupTable($args)) {
-                    return self::addLookupConstraint($args, 'in_stock', $value);
-                }
-
-                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                $metaQuery[] = [
-                    'key' => '_stock_status',
-                    'value' => $value ? 'instock' : 'outofstock',
-                    'compare' => '=',
-                ];
-                $args['meta_query'] = $metaQuery;
-
-                return $args;
-            },
-            postTypes: ['product'],
-        );
-
-        $filters[] = Filter::boolean(
-            name: 'on_sale',
-            label: 'On sale',
-            description: 'Only products currently on sale',
-            apply: static function (array $args, bool $value): array {
-                if (self::canUseLookupTable($args)) {
-                    return self::addLookupConstraint($args, 'on_sale', $value);
-                }
-
-                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                $metaQuery[] = $value
-                    ? ['key' => '_sale_price', 'value' => 0, 'compare' => '>', 'type' => 'DECIMAL(10,2)']
-                    : [
-                        'relation' => 'OR',
-                        ['key' => '_sale_price', 'compare' => 'NOT EXISTS'],
-                        ['key' => '_sale_price', 'value' => '', 'compare' => '='],
+                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                    $metaQuery[] = [
+                        'key' => '_price',
+                        'value' => $value,
+                        'compare' => '>=',
+                        'type' => 'DECIMAL(10,2)',
                     ];
-                $args['meta_query'] = $metaQuery;
+                    $args['meta_query'] = $metaQuery;
 
-                return $args;
-            },
-            postTypes: ['product'],
-        );
+                    return $args;
+                },
+                postTypes: ['product'],
+            );
+
+            $filters[] = Filter::number(
+                name: 'max_price',
+                label: 'Maximum price',
+                description: 'Maximum product price',
+                apply: static function (array $args, float $value): array {
+                    if (self::canUseLookupTable($args)) {
+                        return self::addLookupConstraint($args, 'max_price', $value);
+                    }
+
+                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                    $metaQuery[] = [
+                        'key' => '_price',
+                        'value' => $value,
+                        'compare' => '<=',
+                        'type' => 'DECIMAL(10,2)',
+                    ];
+                    $args['meta_query'] = $metaQuery;
+
+                    return $args;
+                },
+                postTypes: ['product'],
+            );
+
+            $filters[] = Filter::boolean(
+                name: 'in_stock',
+                label: 'In stock',
+                description: 'Only products in stock',
+                apply: static function (array $args, bool $value): array {
+                    if (self::canUseLookupTable($args)) {
+                        return self::addLookupConstraint($args, 'in_stock', $value);
+                    }
+
+                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                    $metaQuery[] = [
+                        'key' => '_stock_status',
+                        'value' => $value ? 'instock' : 'outofstock',
+                        'compare' => '=',
+                    ];
+                    $args['meta_query'] = $metaQuery;
+
+                    return $args;
+                },
+                postTypes: ['product'],
+            );
+
+            $filters[] = Filter::boolean(
+                name: 'on_sale',
+                label: 'On sale',
+                description: 'Only products currently on sale',
+                apply: static function (array $args, bool $value): array {
+                    if (self::canUseLookupTable($args)) {
+                        return self::addLookupConstraint($args, 'on_sale', $value);
+                    }
+
+                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                    $metaQuery[] = $value
+                        ? ['key' => '_sale_price', 'value' => 0, 'compare' => '>', 'type' => 'DECIMAL(10,2)']
+                        : [
+                            'relation' => 'OR',
+                            ['key' => '_sale_price', 'compare' => 'NOT EXISTS'],
+                            ['key' => '_sale_price', 'value' => '', 'compare' => '='],
+                        ];
+                    $args['meta_query'] = $metaQuery;
+
+                    return $args;
+                },
+                postTypes: ['product'],
+            );
+        }
 
         if (taxonomy_exists('product_visibility')) {
             $filters[] = Filter::boolean(
@@ -539,28 +578,30 @@ class WooCommerce
             );
         }
 
-        $filters[] = Filter::number(
-            name: 'min_rating',
-            label: 'Minimum rating',
-            description: 'Minimum average product rating (1–5)',
-            apply: static function (array $args, float $value): array {
-                if (self::canUseLookupTable($args)) {
-                    return self::addLookupConstraint($args, 'min_rating', $value);
-                }
+        if (self::showsCommerceSearch() && self::ratingsEnabled()) {
+            $filters[] = Filter::number(
+                name: 'min_rating',
+                label: 'Minimum rating',
+                description: 'Minimum average product rating (1–5)',
+                apply: static function (array $args, float $value): array {
+                    if (self::canUseLookupTable($args)) {
+                        return self::addLookupConstraint($args, 'min_rating', $value);
+                    }
 
-                $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                $metaQuery[] = [
-                    'key' => '_wc_average_rating',
-                    'value' => $value,
-                    'compare' => '>=',
-                    'type' => 'DECIMAL(3,2)',
-                ];
-                $args['meta_query'] = $metaQuery;
+                    $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
+                    $metaQuery[] = [
+                        'key' => '_wc_average_rating',
+                        'value' => $value,
+                        'compare' => '>=',
+                        'type' => 'DECIMAL(3,2)',
+                    ];
+                    $args['meta_query'] = $metaQuery;
 
-                return $args;
-            },
-            postTypes: ['product'],
-        );
+                    return $args;
+                },
+                postTypes: ['product'],
+            );
+        }
 
         foreach (self::attributeTaxonomies() as $taxonomy => $label) {
             if (taxonomy_exists($taxonomy)) {
@@ -585,11 +626,16 @@ class WooCommerce
      */
     public static function searchSorts(array $sorts, Provider $provider): array
     {
-        if (! self::hasSearchableProducts($provider)) {
+        if (! self::hasSearchableProducts($provider) || ! self::showsCommerceSearch()) {
             return $sorts;
         }
 
-        return [...$sorts, 'price_asc', 'price_desc', 'popularity', 'rating'];
+        $commerceSorts = ['price_asc', 'price_desc', 'popularity'];
+        if (self::ratingsEnabled()) {
+            $commerceSorts[] = 'rating';
+        }
+
+        return [...$sorts, ...$commerceSorts];
     }
 
     /**
@@ -622,11 +668,13 @@ class WooCommerce
         }
 
         $meta = $result->meta;
-        if (($price = self::priceTextForProduct($product)) !== '') {
-            $meta['price'] = $price;
-        }
-        if (($availability = self::availabilityText($product)) !== '') {
-            $meta['availability'] = $availability;
+        if (self::sells()) {
+            if (($price = self::priceTextForProduct($product)) !== '') {
+                $meta['price'] = $price;
+            }
+            if (($availability = self::availabilityText($product)) !== '') {
+                $meta['availability'] = $availability;
+            }
         }
         if (($sku = (string) $product->get_sku()) !== '') {
             $meta['sku'] = 'SKU: '.$sku;

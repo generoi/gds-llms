@@ -2,9 +2,11 @@
 
 namespace GeneroWP\Llms\Languages;
 
+use GeneroWP\Llms\Integrations\Relevanssi;
 use GeneroWP\Llms\Search\Filter;
 use GeneroWP\Llms\Search\FilterContract;
 use GeneroWP\Llms\Search\Provider as SearchProvider;
+use GeneroWP\Llms\Search\RelevanssiProvider;
 use GeneroWP\Llms\Search\Request;
 use WP_Post;
 
@@ -18,7 +20,7 @@ class PolylangProvider extends AbstractProvider
     public function register(): void
     {
         add_filter('gds/llms/search_filters', [$this, 'searchFilters'], 10, 2);
-        add_filter('gds/llms/search_query_args', [$this, 'searchQueryArgs'], 10, 2);
+        add_filter('gds/llms/search_query_args', [$this, 'searchQueryArgs'], 10, 3);
         add_filter('gds/llms/search_post_visible', [$this, 'searchPostVisible'], 10, 2);
         add_filter('gds/llms/search_advertisement', [$this, 'searchAdvertisement']);
         add_filter('gds/llms/search_sentence', [$this, 'searchSentence'], 10, 2);
@@ -58,10 +60,16 @@ class PolylangProvider extends AbstractProvider
      * unless a specific `lang` filter was passed, excluding posts assigned to
      * deactivated Polylang Pro languages while keeping untranslated post types.
      *
+     * When a specific `lang` is requested on a WP_Query-backed search that
+     * includes untranslated post types, replace `$args['lang']` with an
+     * explicit `language` `tax_query`: Polylang's `PLL_Query` otherwise either
+     * drops untranslated posts on the default language or strips `lang` when
+     * only untranslated post types are queried.
+     *
      * @param  array<string, mixed>  $args
      * @return array<string, mixed>
      */
-    public function searchQueryArgs(array $args, Request $request): array
+    public function searchQueryArgs(array $args, Request $request, ?SearchProvider $provider = null): array
     {
         if (! $this->isActive()) {
             return $args;
@@ -73,6 +81,37 @@ class PolylangProvider extends AbstractProvider
         }
 
         if ($args['lang'] !== '') {
+            $usesRelevanssi = $provider instanceof RelevanssiProvider
+                && $request->query !== ''
+                && Relevanssi::isActive();
+
+            if (! $usesRelevanssi && taxonomy_exists('language') && $this->hasUntranslatedPostType($args)) {
+                $lang = (string) $args['lang'];
+                $default = function_exists('pll_default_language') ? (string) pll_default_language() : '';
+                $args['lang'] = '';
+
+                $clause = $lang === $default
+                    ? [
+                        'relation' => 'OR',
+                        [
+                            'taxonomy' => 'language',
+                            'field' => 'slug',
+                            'terms' => [$lang],
+                        ],
+                        [
+                            'taxonomy' => 'language',
+                            'operator' => 'NOT EXISTS',
+                        ],
+                    ]
+                    : [
+                        'taxonomy' => 'language',
+                        'field' => 'slug',
+                        'terms' => [$lang],
+                    ];
+
+                $args = $this->appendTaxQuery($args, $clause);
+            }
+
             return $args;
         }
 
@@ -81,22 +120,48 @@ class PolylangProvider extends AbstractProvider
             return $args;
         }
 
-        $exclude = [
+        return $this->appendTaxQuery($args, [
             'taxonomy' => 'language',
             'field' => 'slug',
             'terms' => $inactive,
             'operator' => 'NOT IN',
-        ];
+        ]);
+    }
 
+    /**
+     * @param  array<string, mixed>  $args
+     */
+    protected function hasUntranslatedPostType(array $args): bool
+    {
+        if (! function_exists('pll_is_translated_post_type')) {
+            return false;
+        }
+
+        foreach ((array) ($args['post_type'] ?? []) as $postType) {
+            if (is_string($postType) && $postType !== '' && $postType !== 'any' && ! pll_is_translated_post_type($postType)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @param  array<string, mixed>  $clause
+     * @return array<string, mixed>
+     */
+    protected function appendTaxQuery(array $args, array $clause): array
+    {
         $taxQuery = isset($args['tax_query']) && is_array($args['tax_query']) ? $args['tax_query'] : [];
         if (($taxQuery['relation'] ?? null) === 'OR') {
             $args['tax_query'] = [
                 'relation' => 'AND',
-                $exclude,
+                $clause,
                 $taxQuery,
             ];
         } else {
-            $taxQuery[] = $exclude;
+            $taxQuery[] = $clause;
             $args['tax_query'] = $taxQuery;
         }
 

@@ -202,4 +202,58 @@ class PolylangTest extends WP_UnitTestCase
         $this->assertFalse($provider->searchPostVisible(true, get_post($svPostId)));
         $this->assertTrue($provider->searchPostVisible(true, get_post($untranslatedPostId)));
     }
+
+    public function test_search_query_args_rewrite_default_lang_for_untranslated_post_types(): void
+    {
+        register_taxonomy('language', ['post', 'page', 'event']);
+        $GLOBALS['pll_translated_post_types'] = ['page'];
+
+        $provider = new PolylangProvider;
+        $request = new Request(query: '', filters: ['lang' => 'fi']);
+        $args = $provider->searchQueryArgs(['post_type' => ['page', 'event']], $request, new WordPressProvider);
+
+        $this->assertSame('', $args['lang']);
+        $this->assertSame([[
+            'relation' => 'OR',
+            [
+                'taxonomy' => 'language',
+                'field' => 'slug',
+                'terms' => ['fi'],
+            ],
+            [
+                'taxonomy' => 'language',
+                'operator' => 'NOT EXISTS',
+            ],
+        ]], $args['tax_query']);
+    }
+
+    public function test_search_query_args_rewrite_non_default_lang_for_untranslated_post_types(): void
+    {
+        register_taxonomy('language', ['post', 'page', 'event']);
+        $GLOBALS['pll_translated_post_types'] = ['page'];
+
+        $provider = new PolylangProvider;
+        $request = new Request(query: '', filters: ['lang' => 'sv']);
+        $args = $provider->searchQueryArgs(['post_type' => ['event']], $request, new WordPressProvider);
+
+        $this->assertSame('', $args['lang']);
+        $this->assertSame([[
+            'taxonomy' => 'language',
+            'field' => 'slug',
+            'terms' => ['sv'],
+        ]], $args['tax_query']);
+    }
+
+    public function test_search_query_args_keep_lang_when_all_post_types_are_translated(): void
+    {
+        register_taxonomy('language', ['page']);
+        $GLOBALS['pll_translated_post_types'] = ['page'];
+
+        $provider = new PolylangProvider;
+        $request = new Request(query: '', filters: ['lang' => 'sv']);
+        $args = $provider->searchQueryArgs(['post_type' => ['page']], $request, new WordPressProvider);
+
+        $this->assertSame('sv', $args['lang']);
+        $this->assertArrayNotHasKey('tax_query', $args);
+    }
 }
