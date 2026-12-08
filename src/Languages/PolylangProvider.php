@@ -8,10 +8,15 @@ use GeneroWP\Llms\Search\FilterContract;
 use GeneroWP\Llms\Search\Provider as SearchProvider;
 use GeneroWP\Llms\Search\RelevanssiProvider;
 use GeneroWP\Llms\Search\Request;
+use GeneroWP\Llms\Search\WooCommerceProvider;
 use WP_Post;
+use WP_Term;
 
 class PolylangProvider extends AbstractProvider
 {
+    /** @var array<string, string[]> */
+    protected array $inactiveSlugsCache = [];
+
     public function isActive(): bool
     {
         return function_exists('pll_languages_list');
@@ -81,7 +86,8 @@ class PolylangProvider extends AbstractProvider
         }
 
         if ($args['lang'] !== '') {
-            $usesRelevanssi = $provider instanceof RelevanssiProvider
+            $usesRelevanssi = ($provider instanceof RelevanssiProvider
+                || ($provider instanceof WooCommerceProvider && $provider->usesRelevanssi()))
                 && $request->query !== ''
                 && Relevanssi::isActive();
             $hasUntranslated = $this->hasUntranslatedPostType($args);
@@ -193,15 +199,21 @@ class PolylangProvider extends AbstractProvider
             return $visible;
         }
 
+        if ($this->inactiveSlugs() === []) {
+            return true;
+        }
+
         $active = $this->slugs();
         if ($active === []) {
             return true;
         }
 
         if (taxonomy_exists('language')) {
-            $terms = wp_get_object_terms($post->ID, 'language', ['fields' => 'slugs']);
+            $terms = get_the_terms($post, 'language');
             if (is_array($terms) && $terms !== []) {
-                return array_intersect($terms, $active) !== [];
+                $slugs = array_map(static fn (WP_Term $term): string => $term->slug, $terms);
+
+                return array_intersect($slugs, $active) !== [];
             }
         }
 
@@ -359,6 +371,29 @@ class PolylangProvider extends AbstractProvider
         return ['lang-item', 'pll-parent-menu-item'];
     }
 
+    public function withLanguage(string $language, callable $callback): mixed
+    {
+        if ($language === '' || ! $this->isActive() || ! function_exists('PLL') || ! isset(PLL()->model)) {
+            return $callback();
+        }
+
+        $target = $this->language($language);
+        if (! $target) {
+            return $callback();
+        }
+
+        $pll = PLL();
+        $hadCurlang = property_exists($pll, 'curlang');
+        $previous = $hadCurlang ? $pll->curlang : null;
+        $pll->curlang = $target;
+
+        try {
+            return $callback();
+        } finally {
+            $pll->curlang = $previous;
+        }
+    }
+
     public function watchedOptions(): array
     {
         return ['polylang'];
@@ -402,6 +437,11 @@ class PolylangProvider extends AbstractProvider
         }
 
         $active = $this->slugs();
+        $cacheKey = implode("\0", $active);
+        if (array_key_exists($cacheKey, $this->inactiveSlugsCache)) {
+            return $this->inactiveSlugsCache[$cacheKey];
+        }
+
         $inactive = [];
 
         if (function_exists('PLL') && isset(PLL()->model)) {
@@ -429,7 +469,7 @@ class PolylangProvider extends AbstractProvider
             }
         }
 
-        return array_values(array_unique($inactive));
+        return $this->inactiveSlugsCache[$cacheKey] = array_values(array_unique($inactive));
     }
 
     protected function language(string $language): \PLL_Language|false

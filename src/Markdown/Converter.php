@@ -36,6 +36,11 @@ class Converter
     protected const BLOCKS = 'address, article, aside, blockquote, dd, details, div, dl, dt, fieldset, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, ol, p, pre, section, summary, table, td, th, tr, ul';
 
     /**
+     * Upper bound on expanded colspan cells to prevent OOM DoS from crafted HTML.
+     */
+    public const MAX_COLSPAN = 50;
+
+    /**
      * HTML's collapsible whitespace; a no-break space is not.
      */
     protected const WHITESPACE = " \t\n\r\f";
@@ -267,8 +272,10 @@ class Converter
         // its own XML prologue for one that is only a script; the <main> or
         // <body> serialized above wraps it.
         $markdown = $converter->convert($html);
-        // The converter leaves entities encoded, so `&amp;` would reach the reader verbatim.
-        $markdown = html_entity_decode($markdown, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        // The converter leaves entities encoded in prose, while CodeConverter /
+        // PreformattedConverter already decode entities inside code spans and
+        // fenced code blocks; decoding only prose avoids double-decoding code.
+        $markdown = $this->decodeProseEntities($markdown);
         // Soft hyphens that a hyphenation plugin puts in every long word are
         // invisible on the page and to screen readers, but split the word for a model.
         $markdown = str_replace("\u{00AD}", '', $markdown);
@@ -282,6 +289,21 @@ class Converter
         $markdown = Format::replace('/^(#{1,6})\h{2,}/mu', '$1 ', $markdown);
 
         return trim(Format::replace("/\n{3,}/", "\n\n", $markdown));
+    }
+
+    /**
+     * Decode HTML entities outside fenced code blocks and inline code spans so
+     * prose entities like `&amp;` decode once while code examples stay intact.
+     */
+    protected function decodeProseEntities(string $markdown): string
+    {
+        return preg_replace_callback(
+            '/(?:```[\s\S]*?```|(`+)(?:(?!\1)[^\n])+?\1)|([^`]+|`)/',
+            static fn (array $match): string => isset($match[2])
+                ? html_entity_decode($match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                : $match[0],
+            $markdown,
+        ) ?? $markdown;
     }
 
     /**
@@ -738,7 +760,7 @@ class Converter
         }
 
         foreach ($main->querySelectorAll('th[colspan], td[colspan]') as $cell) {
-            $span = (int) $cell->getAttribute('colspan');
+            $span = min((int) $cell->getAttribute('colspan'), self::MAX_COLSPAN);
             $cell->removeAttribute('colspan');
 
             if ($span <= 1) {

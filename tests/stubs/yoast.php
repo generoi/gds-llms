@@ -24,8 +24,18 @@ function YoastSEO(): object
         }
     };
 
+    $optionsHelper = new class
+    {
+        public function get(string $key, mixed $default = null): mixed
+        {
+            return array_key_exists($key, $GLOBALS['yoast_options'] ?? [])
+                ? $GLOBALS['yoast_options'][$key]
+                : $default;
+        }
+    };
+
     return (object) [
-        'helpers' => (object) ['robots' => $robotsHelper],
+        'helpers' => (object) ['robots' => $robotsHelper, 'options' => $optionsHelper],
         'meta' => new class($robotsHelper)
         {
             public function __construct(private object $robotsHelper) {}

@@ -87,8 +87,10 @@ class Endpoint
         add_filter('gds/llms/frontmatter', [$this, 'addFrontmatter'], 20);
 
         add_action('transition_post_status', [$this, 'scheduleCacheBumpForStatus'], 10, 3);
-        add_action('save_post', [$this, 'scheduleCacheBumpForPost'], 10, 2);
-        add_action('deleted_post', [$this, 'scheduleCacheBumpForPost'], 10, 2);
+        add_action('save_post', [$this, 'scheduleCacheBumpForSave'], 10, 2);
+        add_action('deleted_post', [$this, 'scheduleCacheBumpForDelete'], 10, 2);
+        add_action('saved_term', [$this, 'scheduleCacheBumpForTerm']);
+        add_action('delete_term', [$this, 'scheduleCacheBumpForTerm']);
         add_action('shutdown', [$this, 'flushPendingCacheBump']);
     }
 
@@ -283,15 +285,19 @@ class Endpoint
         foreach ($result['headers'] as $name => $value) {
             header($name.': '.$value);
         }
-        if (is_user_logged_in() || is_preview()) {
+        $isQueryMethod = ($_SERVER['REQUEST_METHOD'] ?? '') === 'QUERY';
+        $isPrivate = CacheControl::isPrivateRequest();
+
+        if ($isPrivate || $result['status'] !== 200 || $isQueryMethod) {
             nocache_headers();
+            header('Cache-Control: private, no-store', true);
         } else {
             CacheControl::send(CacheControl::searchValue(), replacePublic: true);
         }
 
         // Tags only: a row per query in sage-cachetags' store would grow it
         // without limit, so a cache that purges by URL lets these expire.
-        if ($result['status'] === 200 && $result['request'] instanceof Request) {
+        if (! $isPrivate && ! $isQueryMethod && $result['status'] === 200 && $result['request'] instanceof Request) {
             $searchResponse = $result['response'];
             $searchRequest = $result['request'];
             $postIds = $result['post_ids'];
@@ -410,22 +416,30 @@ class Endpoint
             }
         }
 
-        // Validate that post-type-scoped filters don't contradict an explicit `type` filter.
-        $requestedTypes = isset($parsedFilters['type']) ? (array) $parsedFilters['type'] : [];
-        if ($requestedTypes !== []) {
-            foreach ($parsedFilters as $name => $unused) {
-                if ($name === 'type') {
-                    continue;
-                }
-                $scope = $filterDefinitions[$name]->postTypes();
-                if ($scope !== [] && array_intersect($requestedTypes, $scope) === []) {
-                    throw new InvalidArgumentException(sprintf(
-                        '`%s` only applies to content type %s.',
-                        $name,
-                        implode(', ', array_map(static fn (string $t) => '`'.$t.'`', $scope)),
-                    ));
-                }
+        // Validate that post-type-scoped filters don't contradict `type` or each other.
+        $effectiveScope = isset($parsedFilters['type']) ? (array) $parsedFilters['type'] : [];
+        foreach ($parsedFilters as $name => $unused) {
+            if ($name === 'type') {
+                continue;
             }
+            $scope = $filterDefinitions[$name]->postTypes();
+            if ($scope === []) {
+                continue;
+            }
+            if ($effectiveScope === []) {
+                $effectiveScope = $scope;
+
+                continue;
+            }
+            $intersection = array_values(array_intersect($effectiveScope, $scope));
+            if ($intersection === []) {
+                throw new InvalidArgumentException(sprintf(
+                    '`%s` only applies to content type %s.',
+                    $name,
+                    implode(', ', array_map(static fn (string $t) => '`'.$t.'`', $scope)),
+                ));
+            }
+            $effectiveScope = $intersection;
         }
 
         /**
@@ -644,23 +658,24 @@ class Endpoint
 
     protected function formatItemMarkdown(Result $result): string
     {
-        $line = sprintf('- [%s](%s)', Format::linkLabel($result->title), Format::linkUrl($result->url));
+        $title = str_replace(['[', ']'], ['\[', '\]'], Format::whitespace($result->title));
+        $line = sprintf('- [%s](%s)', $title, Format::linkUrl($result->url));
 
         if ($result->markdownUrl !== '') {
             $line .= sprintf(' ([markdown](%s))', Format::linkUrl($result->markdownUrl));
         }
 
         if ($result->date !== '') {
-            $line .= ' ('.Format::text($result->date).')';
+            $line .= ' ('.Format::whitespace($result->date).')';
         }
 
         $badges = array_values(array_filter($result->meta, static fn (string $v) => $v !== ''));
         if ($badges !== []) {
-            $line .= ' — '.Format::text(implode(' · ', $badges));
+            $line .= ' — '.Format::whitespace(implode(' · ', $badges));
         }
 
         if ($result->snippet !== '') {
-            $line .= ': '.Format::text($result->snippet);
+            $line .= ': '.Format::whitespace($result->snippet);
         }
 
         return $line;
@@ -741,17 +756,18 @@ class Endpoint
 
         $maxPage = self::maxPage();
         $visiblePages = min($response->pages, $maxPage);
-        if ($includePagination && $visiblePages > 1) {
+        if (($includePagination && $visiblePages > 1) || $response->page > 1) {
             $nav = [];
             if ($response->page > 1) {
+                $prevPage = min($response->page - 1, max(1, $visiblePages));
                 $nav[] = sprintf(
                     '[Previous page (%d of %d)](%s)',
-                    $response->page - 1,
-                    $visiblePages,
-                    Format::linkUrl($request->url(['page' => (string) ($response->page - 1)])),
+                    $prevPage,
+                    max(1, $visiblePages),
+                    Format::linkUrl($request->url(['page' => (string) $prevPage])),
                 );
             }
-            if ($response->page < $visiblePages) {
+            if ($includePagination && $response->page < $visiblePages) {
                 $nav[] = sprintf(
                     '[Next page (%d of %d)](%s)',
                     $response->page + 1,
@@ -759,7 +775,9 @@ class Endpoint
                     Format::linkUrl($request->url(['page' => (string) ($response->page + 1)])),
                 );
             }
-            $lines[] = '- **Pagination:** '.implode(' · ', $nav);
+            if ($nav !== []) {
+                $lines[] = '- **Pagination:** '.implode(' · ', $nav);
+            }
         }
 
         $filterNames = array_map(static fn (FilterContract $f) => '`'.$f->name().'`', $provider->filters());
@@ -778,15 +796,16 @@ class Endpoint
      * Whether a post may appear in search results (excludes noindexed posts by
      * default, filterable via `gds/llms/search_post_visible`).
      */
-    public static function isPostVisible(WP_Post $post): bool
+    public static function isPostVisible(WP_Post $post, ?Request $request = null): bool
     {
         /**
          * Whether $post may be included in /.well-known/search results.
          *
          * @param  bool  $visible
          * @param  WP_Post  $post
+         * @param  ?Request  $request
          */
-        return (bool) apply_filters('gds/llms/search_post_visible', ! Markdown::isNoindex($post), $post);
+        return (bool) apply_filters('gds/llms/search_post_visible', ! Markdown::isNoindex($post), $post, $request);
     }
 
     /**
@@ -833,23 +852,54 @@ class Endpoint
 
     protected function usage(Provider $provider, string $error = ''): string
     {
-        $lines = ['# Search', ''];
+        $header = ['# Search', ''];
 
         if ($error !== '') {
-            $lines[] = $error;
-            $lines[] = '';
+            $header[] = $error;
+            $header[] = '';
         }
 
-        $lines[] = 'Search this site: `GET '.self::endpoint().'` with `{query}` replaced by your URL-encoded query, or pass one or more filters without `q`.';
-        $lines[] = 'HTTP `QUERY` requests are also supported with a plain-text query or JSON body (`{"q": "..."}`).';
+        return implode("\n", $header)."\n".$this->baseUsage($provider);
+    }
+
+    /**
+     * Static portion of the 400 usage doc (parameter list + taxonomy term
+     * hints), cached per generation when an external object cache is active.
+     */
+    protected function baseUsage(Provider $provider): string
+    {
+        $filters = $provider->filters();
+        $sorts = $provider->sorts();
+
+        $cacheKey = '';
+        if (wp_using_ext_object_cache()) {
+            $cacheKey = 'usage:'.md5(wp_json_encode([
+                'g' => self::cacheGeneration(),
+                'p' => $provider::class,
+                'l' => Languages::current(),
+                'h' => home_url('/'),
+                'f' => array_map(static fn (FilterContract $f): string => $f->name(), $filters),
+                's' => $sorts,
+            ]) ?: '');
+
+            $cached = wp_cache_get($cacheKey, self::CACHE_GROUP);
+            if (is_string($cached) && $cached !== '') {
+                return $cached;
+            }
+        }
+
+        $lines = [
+            'Search this site: `GET '.self::endpoint().'` with `{query}` replaced by your URL-encoded query, or pass one or more filters without `q`.',
+            'HTTP `QUERY` requests are also supported with a plain-text query or JSON body (`{"q": "..."}`).',
+        ];
 
         $params = ['- `q`: Search query (optional when at least one filter is provided).'];
 
-        foreach ($provider->filters() as $filter) {
+        foreach ($filters as $filter) {
             $params[] = $filter->describe();
         }
 
-        if (count($sorts = $provider->sorts()) > 1) {
+        if (count($sorts) > 1) {
             $params[] = sprintf('- `sort`: Sort order (%s).', implode(', ', array_map(static fn (string $s) => '`'.$s.'`', $sorts)));
         }
 
@@ -860,7 +910,13 @@ class Endpoint
         $lines[] = '';
         $lines = array_merge($lines, $params);
 
-        return implode("\n", $lines)."\n";
+        $body = implode("\n", $lines)."\n";
+
+        if ($cacheKey !== '') {
+            wp_cache_set($cacheKey, $body, self::CACHE_GROUP, self::OBJECT_CACHE_TTL);
+        }
+
+        return $body;
     }
 
     /**
@@ -940,7 +996,7 @@ class Endpoint
      */
     public static function objectCacheTtl(Request $request, Provider $provider): int
     {
-        if (! wp_using_ext_object_cache() || is_user_logged_in() || is_preview()) {
+        if (! wp_using_ext_object_cache() || CacheControl::isPrivateRequest()) {
             return 0;
         }
 
@@ -965,7 +1021,7 @@ class Endpoint
             'g' => self::cacheGeneration(),
             'p' => $provider::class,
             'l' => Languages::current(),
-            'h' => (string) wp_parse_url(home_url('/'), PHP_URL_HOST),
+            'h' => home_url('/'),
             'q' => mb_strtolower($request->query),
             'pg' => $request->page,
             'pp' => $request->perPage,
@@ -981,9 +1037,14 @@ class Endpoint
             return $generation;
         }
 
-        wp_cache_set('generation', 1, self::CACHE_GROUP);
+        $seed = max(1, (int) (microtime(true) * 1000));
+        if (wp_cache_add('generation', $seed, self::CACHE_GROUP)) {
+            return $seed;
+        }
 
-        return 1;
+        $existing = wp_cache_get('generation', self::CACHE_GROUP);
+
+        return is_int($existing) && $existing > 0 ? $existing : $seed;
     }
 
     /**
@@ -997,15 +1058,37 @@ class Endpoint
             return $next;
         }
 
-        wp_cache_set('generation', 2, self::CACHE_GROUP);
+        $seed = max(2, (int) (microtime(true) * 1000) + 1);
+        wp_cache_set('generation', $seed, self::CACHE_GROUP);
 
-        return 2;
+        return $seed;
     }
 
     public function scheduleCacheBumpForStatus(string $new, string $old, WP_Post $post): void
     {
         if (is_post_status_viewable($new) || is_post_status_viewable($old)) {
             $this->scheduleCacheBumpForPost($post->ID, $post);
+        }
+    }
+
+    public function scheduleCacheBumpForSave(int $postId, ?WP_Post $post = null): void
+    {
+        if ($post && is_post_publicly_viewable($post)) {
+            $this->scheduleCacheBumpForPost($postId, $post);
+        }
+    }
+
+    public function scheduleCacheBumpForDelete(int $postId, ?WP_Post $post = null): void
+    {
+        if ($post && is_post_status_viewable($post->post_status)) {
+            $this->scheduleCacheBumpForPost($postId, $post);
+        }
+    }
+
+    public function scheduleCacheBumpForTerm(): void
+    {
+        if (wp_using_ext_object_cache()) {
+            self::$pendingGenerationBump = true;
         }
     }
 

@@ -49,6 +49,16 @@ class Format
         $value = self::replace('/<br\b[^>]*>/i', ' ', (string) $value);
         $value = wp_strip_all_tags($value);
         $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return self::whitespace($value);
+    }
+
+    /**
+     * Collapse whitespace and strip soft hyphens on already-plain text without
+     * running wp_strip_all_tags() or html_entity_decode() a second time.
+     */
+    public static function whitespace(string $value): string
+    {
         // A soft hyphen is a hyphenation hint, not a character of the word.
         $value = str_replace("\u{00AD}", '', $value);
 

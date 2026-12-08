@@ -8,6 +8,7 @@ use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Search\Filter;
 use GeneroWP\Llms\Search\RelevanssiProvider;
 use GeneroWP\Llms\Search\Request;
+use GeneroWP\Llms\Search\WooCommerceProvider;
 use GeneroWP\Llms\Search\WordPressProvider;
 use PLL_Language;
 use WP_UnitTestCase;
@@ -273,6 +274,40 @@ class PolylangTest extends WP_UnitTestCase
             'taxonomy' => 'language',
             'field' => 'slug',
             'terms' => ['en'],
+        ]], $args['tax_query']);
+    }
+
+    public function test_with_language_switches_and_restores_polylang_curlang(): void
+    {
+        $seenDuring = null;
+        Languages::withLanguage('sv', static function () use (&$seenDuring): void {
+            $seenDuring = pll_current_language();
+        });
+
+        $this->assertSame('sv', $seenDuring);
+        $this->assertSame('fi', pll_current_language());
+        $this->assertNull(PLL()->curlang);
+    }
+
+    public function test_search_query_args_rewrite_lang_for_woocommerce_provider_with_relevanssi(): void
+    {
+        require_once dirname(__DIR__).'/stubs/relevanssi.php';
+        register_taxonomy('language', ['product']);
+        $GLOBALS['pll_translated_post_types'] = ['product'];
+
+        $provider = new PolylangProvider;
+        $request = new Request(query: 'pump', filters: ['lang' => 'sv']);
+        $args = $provider->searchQueryArgs(
+            ['post_type' => ['product']],
+            $request,
+            new WooCommerceProvider(useRelevanssi: true),
+        );
+
+        $this->assertSame('', $args['lang']);
+        $this->assertSame([[
+            'taxonomy' => 'language',
+            'field' => 'slug',
+            'terms' => ['sv'],
         ]], $args['tax_query']);
     }
 }

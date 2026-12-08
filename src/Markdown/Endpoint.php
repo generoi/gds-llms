@@ -140,16 +140,43 @@ class Endpoint
         }
 
         $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
-        $path = (string) parse_url($uri, PHP_URL_PATH);
+        $parts = explode('?', $uri, 2);
+        $path = $parts[0];
+        $query = isset($parts[1]) ? '?'.$parts[1] : '';
+
+        if ($this->isRestRequestPath($path)) {
+            return false;
+        }
+
         $htmlPath = self::htmlPath($path);
 
         if ($htmlPath === null) {
             return false;
         }
 
-        $_SERVER['REQUEST_URI'] = $htmlPath.substr($uri, strlen($path));
+        $_SERVER['REQUEST_URI'] = $htmlPath.$query;
 
         return true;
+    }
+
+    /**
+     * Never rewrite REST API routes that happen to end in `/md` or `/md/`.
+     */
+    protected function isRestRequestPath(string $path): bool
+    {
+        $prefix = '/'.trim(function_exists('rest_get_url_prefix') ? rest_get_url_prefix() : 'wp-json', '/').'/';
+        $lower = strtolower($path);
+
+        if (str_starts_with($lower, strtolower($prefix))) {
+            return true;
+        }
+
+        $homePath = trim((string) wp_parse_url(home_url('/'), PHP_URL_PATH), '/');
+        if ($homePath !== '' && str_starts_with($lower, strtolower('/'.$homePath.$prefix))) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -356,7 +383,9 @@ class Endpoint
 
             $markdown = $this->markdown($source);
             $this->sendHeaders($markdown, $source->url());
-            CacheTags::send(fn () => $source->cacheTags(), self::url($source->url()));
+            if (! CacheControl::isPrivateRequest() && ! CacheControl::isPasswordProtectedPost()) {
+                CacheTags::send(fn () => $source->cacheTags(), self::url($source->url()));
+            }
             echo $markdown;
             exit;
         }
@@ -378,9 +407,11 @@ class Endpoint
 
         (new PageSource)->start(function (string $html) use ($path): string {
             $html = FacetWP::fill($html, $path);
-            $markdown = (new Converter($this->pageUrl()))->page($html);
-            $this->sendHeaders($markdown, $this->pageUrl());
-            CacheTags::saveUrl(self::storedUrl($path, CacheTags::currentUrl($path)));
+            $markdown = (new Converter($path))->page($html);
+            $this->sendHeaders($markdown, $path);
+            if (! CacheControl::isPrivateRequest() && ! CacheControl::isPasswordProtectedPost()) {
+                CacheTags::saveUrl(self::storedUrl($path, CacheTags::currentUrl($path)));
+            }
 
             return $markdown;
         });
@@ -449,7 +480,11 @@ class Endpoint
         header(sprintf('Link: <%s>; rel="canonical"', esc_url_raw($canonical)));
         header('Content-Signal: '.Robots::contentSignal());
         header('Content-Usage: '.Robots::contentUsage());
-        CacheControl::send();
+        if (CacheControl::isPrivateRequest() || CacheControl::isPasswordProtectedPost()) {
+            nocache_headers();
+        } else {
+            CacheControl::send();
+        }
         // Cloudflare's estimate of what the response costs a model to read,
         // which agents can use to decide whether to fetch it in full.
         header(sprintf('X-Markdown-Tokens: %d', (int) ceil(mb_strlen($markdown) / 4)));

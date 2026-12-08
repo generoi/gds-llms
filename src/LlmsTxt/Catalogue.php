@@ -5,6 +5,8 @@ namespace GeneroWP\Llms\LlmsTxt;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use WP_Post;
+use WP_Query;
 use WP_Term;
 
 /**
@@ -23,6 +25,13 @@ class Catalogue
      * @var int[]
      */
     protected array $posts = [];
+
+    /**
+     * Memoized landing page lookups keyed by language + taxonomy.
+     *
+     * @var array<string, ?WP_Post>
+     */
+    protected array $landingPages = [];
 
     /**
      * @return int[]
@@ -89,7 +98,7 @@ class Catalogue
      * taxonomy's rewrite slug. Their landing pages are otherwise only section
      * headings further down, so without this there is no link to either root.
      */
-    public function sentence(): string
+    public function sentence(string $language = ''): string
     {
         $links = [];
         $types = [];
@@ -114,7 +123,11 @@ class Catalogue
 
         // What the trees hold: WooCommerce products by default, a site's own
         // product post type when it lists its own taxonomy.
-        $count = array_sum(array_map(fn (string $type) => (int) (wp_count_posts($type)->publish ?? 0), array_unique($types)));
+        $uniqueTypes = array_values(array_unique(array_filter($types, 'is_string')));
+        $count = $this->countPublished($uniqueTypes, $language);
+        if ($count <= 0) {
+            return '';
+        }
 
         return sprintf(
             /* translators: 1: number of products, 2: list of category links */
@@ -123,6 +136,34 @@ class Catalogue
             // Core's translated list separators: "a, b, and c".
             wp_sprintf('%l', $links),
         );
+    }
+
+    /**
+     * Count published posts of $types, scoped to $language on multilingual sites.
+     *
+     * @param  string[]  $types
+     */
+    protected function countPublished(array $types, string $language): int
+    {
+        if ($types === []) {
+            return 0;
+        }
+
+        if ($language !== '' && Languages::isActive()) {
+            $query = new WP_Query([
+                'post_type' => $types,
+                'post_status' => 'publish',
+                'posts_per_page' => 1,
+                'fields' => 'ids',
+                'no_found_rows' => false,
+                'lang' => $language,
+                'suppress_filters' => false,
+            ]);
+
+            return (int) $query->found_posts;
+        }
+
+        return array_sum(array_map(static fn (string $type): int => (int) (wp_count_posts($type)->publish ?? 0), $types));
     }
 
     /**
@@ -181,14 +222,24 @@ class Catalogue
     }
 
     /**
-     * The page a taxonomy is rewritten under, if the site has one.
+     * The publicly viewable page a taxonomy is rewritten under, if the site has one.
      */
-    protected function landingPage(string $taxonomy): ?\WP_Post
+    protected function landingPage(string $taxonomy): ?WP_Post
     {
+        $key = Languages::current()."\0".$taxonomy;
+        if (array_key_exists($key, $this->landingPages)) {
+            return $this->landingPages[$key];
+        }
+
         $object = get_taxonomy($taxonomy);
         $slug = $object && is_array($object->rewrite) ? ($object->rewrite['slug'] ?? '') : '';
+        $page = $slug ? get_page_by_path($slug) : null;
 
-        return $slug ? get_page_by_path($slug) : null;
+        if (! $page instanceof WP_Post || ! is_post_publicly_viewable($page)) {
+            $page = null;
+        }
+
+        return $this->landingPages[$key] = $page;
     }
 
     /**
@@ -199,7 +250,11 @@ class Catalogue
     protected function label(string $taxonomy): string
     {
         $object = get_taxonomy($taxonomy);
+        $page = $this->landingPage($taxonomy);
+        $title = $page && ! Markdown::isNoindex($page)
+            ? $page->post_title
+            : ($object ? $object->labels->name : $taxonomy);
 
-        return Format::text($this->landingPage($taxonomy)->post_title ?? ($object ? $object->labels->name : $taxonomy));
+        return Format::text($title);
     }
 }

@@ -3,9 +3,11 @@
 namespace GeneroWP\Llms\Integrations;
 
 use GeneroWP\Llms\Format;
+use GeneroWP\Llms\Markdown\Blocks;
 use GeneroWP\Llms\Search\Provider;
 use GeneroWP\Llms\Search\RelevanssiProvider;
 use GeneroWP\Llms\Search\WordPressProvider;
+use GeneroWP\Llms\Seo\Seo;
 use WP_Post;
 use WP_Query;
 
@@ -54,6 +56,10 @@ class Relevanssi
      */
     public static function snippet(WP_Post $post, string $query): ?string
     {
+        if ($post->post_password !== '') {
+            return null;
+        }
+
         // Relevanssi stores generated snippets on $post->post_excerpt (or
         // $post->relevanssi_excerpt in some configurations) during do_query().
         if (isset($post->relevanssi_excerpt) && is_string($post->relevanssi_excerpt) && $post->relevanssi_excerpt !== '') {
@@ -64,7 +70,17 @@ class Relevanssi
             return Format::truncate(Format::text($post->post_excerpt));
         }
 
-        $excerpt = (string) relevanssi_do_excerpt($post, $query);
+        // Prefer written SEO meta description over rendering full the_content via relevanssi_do_excerpt().
+        $seoDescription = Seo::postDescription($post);
+        if ($seoDescription !== '') {
+            return Format::truncate(Format::text($seoDescription));
+        }
+
+        if (get_option('relevanssi_excerpts') === 'off') {
+            return null;
+        }
+
+        $excerpt = Blocks::whileRendering(static fn (): string => (string) relevanssi_do_excerpt($post, $query));
 
         return $excerpt !== '' ? Format::truncate(Format::text($excerpt)) : null;
     }

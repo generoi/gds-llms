@@ -3,6 +3,7 @@
 namespace GeneroWP\Llms\Search;
 
 use Closure;
+use GeneroWP\Llms\Format;
 use InvalidArgumentException;
 
 /**
@@ -33,6 +34,11 @@ class Filter implements QueryFilter
      * to prevent unbounded SQL IN (...) lists.
      */
     public const MAX_ITEMS = 20;
+
+    /**
+     * Upper bound on each individual filter item string length.
+     */
+    public const MAX_ITEM_LENGTH = 100;
 
     /**
      * Maximum example term slugs shown in the 400 usage doc for taxonomy filters.
@@ -445,9 +451,10 @@ class Filter implements QueryFilter
 
         foreach ($items as $item) {
             if ($this->values !== [] && ! in_array($item, $this->values, true)) {
+                $safe = str_replace('`', '', Format::text(mb_substr($item, 0, 50)));
                 throw new InvalidArgumentException(sprintf(
                     'Invalid value `%s` for `%s`. Allowed: %s.',
-                    $item,
+                    $safe,
                     $this->name,
                     implode(', ', $this->values),
                 ));
@@ -484,7 +491,12 @@ class Filter implements QueryFilter
             throw new InvalidArgumentException(sprintf('`%s` must be a number.', $this->name));
         }
 
-        return (float) trim((string) $raw);
+        $value = (float) trim((string) $raw);
+        if (! is_finite($value)) {
+            throw new InvalidArgumentException(sprintf('`%s` must be a finite number.', $this->name));
+        }
+
+        return $value;
     }
 
     protected function parseBoolean(mixed $raw): bool
@@ -533,7 +545,13 @@ class Filter implements QueryFilter
     protected function parseRange(mixed $raw): array
     {
         if (is_array($raw)) {
-            $parts = array_values(array_map(static fn ($v) => trim((string) $v), $raw));
+            $parts = [];
+            foreach ($raw as $v) {
+                if (! is_scalar($v)) {
+                    throw new InvalidArgumentException(sprintf('`%s` must be a `min,max` range.', $this->name));
+                }
+                $parts[] = trim((string) $v);
+            }
         } elseif (is_string($raw)) {
             $parts = array_map('trim', explode(',', $raw, 2));
         } else {
@@ -542,6 +560,10 @@ class Filter implements QueryFilter
 
         if (count($parts) !== 2 || ($parts[0] === '' && $parts[1] === '')) {
             throw new InvalidArgumentException(sprintf('`%s` must be a `min,max` range.', $this->name));
+        }
+
+        if (mb_strlen($parts[0]) > self::MAX_ITEM_LENGTH || mb_strlen($parts[1]) > self::MAX_ITEM_LENGTH) {
+            throw new InvalidArgumentException(sprintf('Value for `%s` is too long (max %d characters).', $this->name, self::MAX_ITEM_LENGTH));
         }
 
         return [$parts[0], $parts[1]];
@@ -572,6 +594,12 @@ class Filter implements QueryFilter
 
         if (count($items) > self::MAX_ITEMS) {
             throw new InvalidArgumentException(sprintf('Too many values for `%s` (max %d).', $this->name, self::MAX_ITEMS));
+        }
+
+        foreach ($items as $item) {
+            if (mb_strlen($item) > self::MAX_ITEM_LENGTH) {
+                throw new InvalidArgumentException(sprintf('Value for `%s` is too long (max %d characters).', $this->name, self::MAX_ITEM_LENGTH));
+            }
         }
 
         return $items;

@@ -24,6 +24,11 @@ class WooCommerceProvider extends WordPressProvider
 {
     public function __construct(protected bool $useRelevanssi = true) {}
 
+    public function usesRelevanssi(): bool
+    {
+        return $this->useRelevanssi && Relevanssi::isActive();
+    }
+
     /**
      * @return string[]
      */
@@ -37,12 +42,8 @@ class WooCommerceProvider extends WordPressProvider
      */
     protected function executeQuery(array $args, Request $request): WP_Query
     {
-        if ($request->query !== '' && $this->useRelevanssi && Relevanssi::isActive()) {
-            $query = new WP_Query;
-            $query->parse_query($args);
-            Relevanssi::query($query);
-
-            return $query;
+        if ($request->query !== '' && $this->usesRelevanssi()) {
+            return RelevanssiProvider::runRelevanssiQuery($args);
         }
 
         // Exact SKU shortcut on core WP_Query: if `q` matches a product SKU
@@ -54,7 +55,7 @@ class WooCommerceProvider extends WordPressProvider
             $existing = isset($skuArgs['post__in']) && is_array($skuArgs['post__in']) ? array_map('intval', $skuArgs['post__in']) : [];
             $skuArgs['post__in'] = $existing !== [] ? (array_values(array_intersect($existing, [$skuId])) ?: [0]) : [$skuId];
             $skuQuery = new WP_Query($skuArgs);
-            if ($skuQuery->have_posts()) {
+            if ($skuQuery->found_posts > 0) {
                 return $skuQuery;
             }
         }
@@ -64,11 +65,12 @@ class WooCommerceProvider extends WordPressProvider
 
     protected function toResult(WP_Post $post, Request $request): Result
     {
-        if ($request->query !== '' && $this->useRelevanssi && Relevanssi::isActive()) {
+        if ($request->query !== '' && $this->usesRelevanssi()) {
             return Result::fromPost(
                 post: $post,
                 snippet: Relevanssi::snippet($post, $request->query),
                 score: Relevanssi::score($post),
+                plainSnippet: true,
             );
         }
 
@@ -85,11 +87,11 @@ class WooCommerceProvider extends WordPressProvider
         }
 
         if (WooCommerce::isActive()) {
-            return (int) wc_get_product_id_by_sku($sku);
+            return WooCommerce::resolveProductId((int) wc_get_product_id_by_sku($sku));
         }
 
         $ids = get_posts([
-            'post_type' => 'product',
+            'post_type' => ['product', 'product_variation'],
             'post_status' => 'publish',
             'fields' => 'ids',
             'posts_per_page' => 1,
@@ -99,6 +101,6 @@ class WooCommerceProvider extends WordPressProvider
             ],
         ]);
 
-        return isset($ids[0]) ? (int) $ids[0] : 0;
+        return isset($ids[0]) ? WooCommerce::resolveProductId((int) $ids[0]) : 0;
     }
 }

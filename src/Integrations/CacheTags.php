@@ -6,6 +6,7 @@ use Genero\Sage\CacheTags\CacheTags as SageCacheTags;
 use Genero\Sage\CacheTags\Tags\CoreTags;
 use Genero\Sage\CacheTags\Tags\SiteTags;
 use Genero\Sage\CacheTags\Util;
+use GeneroWP\Llms\CacheControl;
 
 /**
  * Cache tags for the responses this package sends, when the site runs
@@ -171,6 +172,8 @@ class CacheTags
 
     protected static function isCacheableRequest(): bool
     {
-        return Util::isCacheableRequest();
+        return Util::isCacheableRequest()
+            && ! CacheControl::isPrivateRequest()
+            && ! CacheControl::isPasswordProtectedPost();
     }
 }

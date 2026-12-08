@@ -23,8 +23,9 @@ class ArchiveSource implements Source
 {
     /**
      * @param  string  $url  the listing's own URL
+     * @param  string|null  $introHtml  pre-rendered intro content for a page standing in for a listing
      */
-    public function __construct(protected WP_Query $query, protected string $url) {}
+    public function __construct(protected WP_Query $query, protected string $url, protected ?string $introHtml = null) {}
 
     public function url(): string
     {
@@ -86,6 +87,9 @@ class ArchiveSource implements Source
     protected function pageLink(int $page, string $label): string
     {
         $url = get_pagenum_link($page, false);
+        if ((string) get_option('permalink_structure') !== '') {
+            $url = strtok($url, '?#') ?: $url;
+        }
 
         return sprintf('<a href="%s">%s</a>', esc_url(Endpoint::url($url) ?: $url), esc_html($label));
     }
@@ -102,7 +106,11 @@ class ArchiveSource implements Source
         $object = get_queried_object();
 
         if ($object instanceof WP_Post) {
-            return [Format::text(get_the_title($object)), Post::with($object, fn () => (string) apply_filters('the_content', $object->post_content))];
+            $intro = $this->introHtml ?? Post::with($object, fn () => Blocks::whileRendering(
+                fn (): string => (string) apply_filters('the_content', $object->post_content),
+            ));
+
+            return [Format::text(get_the_title($object)), $intro];
         }
 
         return is_home()
@@ -144,6 +152,10 @@ class ArchiveSource implements Source
         $children = get_terms(['taxonomy' => $term->taxonomy, 'parent' => $term->term_id, 'hide_empty' => true]);
         $links = [];
         foreach (is_array($children) ? $children : [] as $child) {
+            if (Endpoint::isNoindex($child)) {
+                continue;
+            }
+
             $url = get_term_link($child);
 
             if (is_string($url)) {
@@ -177,8 +189,8 @@ class ArchiveSource implements Source
         if ($price = WooCommerce::priceText($post)) {
             $item .= ' — '.esc_html($price);
         }
-        // A password-protected post's excerpt is WordPress' "There is no excerpt" notice.
-        if (! post_password_required($post) && ($description ??= Document::description($post->ID))) {
+        // Check post_password directly rather than cookie-dependent post_password_required().
+        if ($post->post_password === '' && ($description ??= Document::description($post->ID))) {
             $item .= ': '.esc_html($description);
         }
 

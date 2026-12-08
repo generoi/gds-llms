@@ -70,11 +70,49 @@ class CacheControl
     }
 
     /**
+     * Whether the current request must never be served from or written to a
+     * shared cache (logged-in user, preview, DONOTCACHEPAGE, or an active
+     * WordPress post-password cookie).
+     */
+    public static function isPrivateRequest(): bool
+    {
+        if (is_user_logged_in() || is_preview()) {
+            return true;
+        }
+
+        if (defined('DONOTCACHEPAGE') && DONOTCACHEPAGE) {
+            return true;
+        }
+
+        if (defined('COOKIEHASH') && isset($_COOKIE['wp-postpass_'.COOKIEHASH])) {
+            return true;
+        }
+
+        foreach (array_keys($_COOKIE) as $name) {
+            if (is_string($name) && str_starts_with($name, 'wp-postpass_')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the currently queried object is a password-protected post.
+     */
+    public static function isPasswordProtectedPost(): bool
+    {
+        $object = get_queried_object();
+
+        return $object instanceof \WP_Post && $object->post_password !== '';
+    }
+
+    /**
      * The policy to send, '' for a response that must not be shared.
      */
     public static function value(): string
     {
-        if (is_user_logged_in() || is_preview()) {
+        if (self::isPrivateRequest() || self::isPasswordProtectedPost()) {
             return '';
         }
 
@@ -92,7 +130,7 @@ class CacheControl
      */
     public static function searchValue(): string
     {
-        if (is_user_logged_in() || is_preview()) {
+        if (self::isPrivateRequest()) {
             return '';
         }
 
