@@ -19,11 +19,36 @@ class ContentSource implements Source
 {
     protected ?string $html = null;
 
+    protected ?string $renderedContent = null;
+
     public function __construct(protected WP_Post $post) {}
 
     public function url(): string
     {
         return (string) get_permalink($this->post);
+    }
+
+    /**
+     * Rendered once: PageListing inspects it before deciding between ContentSource
+     * and ArchiveSource, so the_content never runs twice.
+     */
+    public function renderedContent(): string
+    {
+        return $this->renderedContent ??= Post::with($this->post, function (): string {
+            $content = Blocks::whileRendering(
+                fn (): string => (string) apply_filters('the_content', get_the_content(null, false, $this->post)),
+            );
+
+            /**
+             * The HTML converted in `content` mode, for adding what the site's
+             * template renders outside the content -- a product's price, a
+             * recipe's ingredients from post meta -- without touching the HTML page.
+             *
+             * @param  string  $content  the rendered post content
+             * @param  WP_Post  $post
+             */
+            return (string) apply_filters('gds/llms/markdown_content', $content, $this->post);
+        });
     }
 
     /**
@@ -46,19 +71,7 @@ class ContentSource implements Source
 
     protected function document(): string
     {
-        $content = Blocks::whileRendering(
-            fn (): string => (string) apply_filters('the_content', get_the_content(null, false, $this->post)),
-        );
-
-        /**
-         * The HTML converted in `content` mode, for adding what the site's
-         * template renders outside the content -- a product's price, a
-         * recipe's ingredients from post meta -- without touching the HTML page.
-         *
-         * @param  string  $content  the rendered post content
-         * @param  WP_Post  $post
-         */
-        $content = (string) apply_filters('gds/llms/markdown_content', $content, $this->post);
+        $content = $this->renderedContent();
 
         $html = sprintf(
             '<html lang="%s"><head>%s</head><body><main>%s</main></body></html>',
@@ -79,7 +92,9 @@ class ContentSource implements Source
     {
         $post = $this->post;
         $seo = Seo::head($post);
-        $description = ($seo['description'] ?? '') ?: (has_excerpt($post) ? get_the_excerpt($post) : '');
+        $description = ($seo['description'] ?? '')
+            ?: Seo::postDescription($post)
+            ?: (has_excerpt($post) ? get_the_excerpt($post) : '');
         $image = ($seo['image'] ?? '') ?: (string) get_the_post_thumbnail_url($post, 'full');
         $schema = $seo['schema'] ?? [];
 

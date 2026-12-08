@@ -896,6 +896,68 @@ class LlmsTxtTest extends WP_UnitTestCase
         }
     }
 
+    public function test_suppressed_parent_menu_items_never_leak_titles(): void
+    {
+        $privateParent = self::factory()->post->create(['post_type' => 'page', 'post_status' => 'private', 'post_title' => 'Internal Board']);
+        $draftNested = self::factory()->post->create(['post_type' => 'page', 'post_status' => 'draft', 'post_title' => 'Secret Roadmap']);
+        $publicChild = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Public Press']);
+
+        $menu = wp_create_nav_menu('Main');
+        $top = $this->menuItem($menu, ['menu-item-object-id' => $privateParent, 'menu-item-object' => 'page', 'menu-item-type' => 'post_type']);
+        $nested = $this->menuItem($menu, ['menu-item-object-id' => $draftNested, 'menu-item-object' => 'page', 'menu-item-type' => 'post_type', 'menu-item-parent-id' => $top]);
+        $this->menuItem($menu, ['menu-item-object-id' => $publicChild, 'menu-item-object' => 'page', 'menu-item-type' => 'post_type', 'menu-item-parent-id' => $nested]);
+        set_theme_mod('nav_menu_locations', ['primary_navigation' => $menu]);
+
+        $body = (new Document)->build('');
+
+        $this->assertStringNotContainsString('Internal Board', $body);
+        $this->assertStringNotContainsString('Secret Roadmap', $body);
+        $this->assertStringContainsString('[Public Press]('.get_permalink($publicChild).')', $body);
+    }
+
+    public function test_password_protected_front_page_summary_never_leaks_even_with_postpass_cookie(): void
+    {
+        $front = self::factory()->post->create([
+            'post_type' => 'page',
+            'post_password' => 'secret',
+            'post_excerpt' => 'Secret front summary.',
+        ]);
+        update_option('show_on_front', 'page');
+        update_option('page_on_front', $front);
+
+        $cookieName = 'wp-postpass_'.COOKIEHASH;
+        $_COOKIE[$cookieName] = wp_hash_password('secret');
+
+        try {
+            $body = (new Document)->build('');
+            $this->assertStringNotContainsString('Secret front summary.', $body);
+            $this->assertStringContainsString('> We make things.', $body);
+        } finally {
+            unset($_COOKIE[$cookieName]);
+        }
+    }
+
+    public function test_catalogue_landing_page_ignores_non_public_pages_and_zero_count(): void
+    {
+        register_post_type('gadget', ['public' => true]);
+        register_taxonomy('gadget_kind', 'gadget', ['public' => true, 'rewrite' => ['slug' => 'gadgets'], 'label' => 'Gadget Kinds']);
+        self::factory()->post->create(['post_type' => 'page', 'post_status' => 'draft', 'post_name' => 'gadgets', 'post_title' => 'Secret Gadgets Draft']);
+        $term = self::factory()->term->create(['taxonomy' => 'gadget_kind', 'name' => 'Widgets']);
+        wp_set_object_terms(self::factory()->post->create(['post_type' => 'gadget']), [$term], 'gadget_kind');
+
+        $filter = fn () => ['gadget_kind'];
+        add_filter('gds/llms_txt/taxonomies', $filter);
+        try {
+            $body = (new Document)->build('');
+            $this->assertStringNotContainsString('Secret Gadgets Draft', $body);
+            $this->assertStringContainsString('## Gadget Kinds', $body);
+        } finally {
+            remove_filter('gds/llms_txt/taxonomies', $filter);
+            unregister_taxonomy('gadget_kind');
+            unregister_post_type('gadget');
+        }
+    }
+
     /**
      * Whether $change drops the cached document, once the shutdown flush runs.
      *

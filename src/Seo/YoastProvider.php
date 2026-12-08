@@ -68,7 +68,15 @@ class YoastProvider extends AbstractProvider
 
     public function sitemapUrl(): string
     {
-        return $this->isActive() ? home_url('/sitemap_index.xml') : '';
+        if (! $this->isActive()) {
+            return '';
+        }
+
+        if (isset(YoastSEO()->helpers->options) && YoastSEO()->helpers->options->get('enable_xml_sitemap') === false) {
+            return '';
+        }
+
+        return home_url('/sitemap_index.xml');
     }
 
     /**
@@ -86,7 +94,7 @@ class YoastProvider extends AbstractProvider
                 ? YoastSEO()->meta->for_post($object->ID)
                 : YoastSEO()->meta->for_term($object->term_id);
 
-            return is_object($meta) && $this->isMetaNoindex($meta);
+            return ! is_object($meta) || $this->isMetaNoindex($meta);
         });
     }
 
@@ -106,6 +114,11 @@ class YoastProvider extends AbstractProvider
             return false;
         }
 
+        return $this->isIndexableNoindex($indexable);
+    }
+
+    protected function isIndexableNoindex(object $indexable): bool
+    {
         if (! YoastSEO()->helpers->robots->is_indexable($indexable)) {
             return true;
         }

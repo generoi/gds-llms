@@ -764,4 +764,43 @@ class ConverterTest extends WP_UnitTestCase
         $this->assertStringNotContainsString('Print page', $markdown);
         $this->assertStringNotContainsString('toolbar', $markdown);
     }
+
+    public function test_huge_colspan_is_capped_without_oom(): void
+    {
+        $markdown = $this->convert('<table><tr><th colspan="10000000">Header</th></tr><tr><td>Cell</td></tr></table>');
+
+        $this->assertMatchesRegularExpression('/^\| Header \|.*$/m', $markdown);
+        preg_match('/^\| Header \|.*$/m', $markdown, $match);
+        $this->assertSame(Converter::MAX_COLSPAN + 1, substr_count($match[0], '|'));
+    }
+
+    public function test_gravity_forms_hidden_and_administrative_fields_are_stripped(): void
+    {
+        $markdown = $this->convert(
+            '<form aria-label="Lead">'
+            .'<label>Email</label><input>'
+            .'<div class="gfield_visibility_administrative"><label>CRM Token</label><input></div>'
+            .'<div class="gform_hidden"><label>Internal ID</label><input></div>'
+            .'<div class="gfield--type-hidden"><label>Hidden Source</label><input></div>'
+            .'<div class="gf_invisible"><label>Invisible Note</label><input></div>'
+            .'</form>'
+        );
+
+        $this->assertStringContainsString('- Email', $markdown);
+        foreach (['CRM Token', 'Internal ID', 'Hidden Source', 'Invisible Note'] as $secret) {
+            $this->assertStringNotContainsString($secret, $markdown);
+        }
+    }
+
+    public function test_code_blocks_and_spans_are_not_double_decoded(): void
+    {
+        $markdown = $this->convert(
+            '<p>Use &amp;amp; in prose and <code>&lt;span&gt; &amp;amp;</code> inline.</p>'
+            .'<pre><code>&lt;div&gt;'."\n".'&amp;amp; &amp;lt;script&amp;gt;</code></pre>'
+        );
+
+        $this->assertStringContainsString('Use &amp; in prose', $markdown);
+        $this->assertStringContainsString('`<span> &amp;`', $markdown);
+        $this->assertStringContainsString('&amp; &lt;script&gt;', $markdown);
+    }
 }

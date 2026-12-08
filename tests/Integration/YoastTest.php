@@ -5,6 +5,7 @@ namespace GeneroWP\Llms\Tests\Integration;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Markdown\Endpoint;
 use GeneroWP\Llms\Search\Endpoint as Search;
+use GeneroWP\Llms\Seo\YoastProvider;
 use WP_UnitTestCase;
 
 /**
@@ -172,5 +173,12 @@ class YoastTest extends WP_UnitTestCase
         $this->assertFalse(Endpoint::isNoindex($forced));
         $this->assertTrue(Endpoint::isNoindex($private));
         $this->assertTrue(Endpoint::isNoindex($term));
+    }
+
+    public function test_sitemap_url_is_empty_when_yoast_xml_sitemaps_are_disabled(): void
+    {
+        $GLOBALS['yoast_options'] = ['enable_xml_sitemap' => false];
+
+        $this->assertSame('', (new YoastProvider)->sitemapUrl());
     }
 }

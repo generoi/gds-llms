@@ -40,7 +40,9 @@ class PageListing
         $listing->set('posts_per_page', $this->listings->perPage((int) ($args['posts_per_page'] ?? get_option('posts_per_page')), $listing));
         $listing->get_posts();
 
-        return self::linksAny($page->html(), $listing->posts) ? $page : new ArchiveSource($listing, $page->url());
+        $content = $page->renderedContent();
+
+        return self::linksAny($content, $listing->posts) ? $page : new ArchiveSource($listing, $page->url(), $content);
     }
 
     /**

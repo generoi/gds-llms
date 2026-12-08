@@ -12,6 +12,8 @@ class RankMathProvider extends AbstractProvider
 
     public const ROBOTS_META_KEY = 'rank_math_robots';
 
+    protected static bool $variablesReady = false;
+
     public function isActive(): bool
     {
         return class_exists('RankMath', false);
@@ -57,8 +59,9 @@ class RankMathProvider extends AbstractProvider
             if (! is_object($variables)) {
                 return $description;
             }
-            if (method_exists($variables, 'setup')) {
+            if (! self::$variablesReady && method_exists($variables, 'setup')) {
                 $variables->setup();
+                self::$variablesReady = true;
             }
         }
 

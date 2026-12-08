@@ -62,13 +62,22 @@ class Result
     /**
      * Build a result from a WordPress post without rendering its full content.
      */
-    public static function fromPost(WP_Post $post, ?string $snippet = null, ?float $score = null): self
+    public static function fromPost(WP_Post $post, ?string $snippet = null, ?float $score = null, bool $plainSnippet = false): self
     {
         $url = (string) get_permalink($post);
         $markdownUrl = Markdown::url($url);
-        $description = post_password_required($post)
-            ? ''
-            : ($snippet !== null ? Format::truncate(Format::text($snippet)) : Endpoint::description($post));
+
+        // Check post_password directly rather than cookie-dependent post_password_required()
+        // so unlocked excerpts are never written into shared caches.
+        if ($post->post_password !== '') {
+            $description = '';
+        } elseif ($snippet !== null) {
+            $description = $plainSnippet
+                ? Format::truncate(Format::whitespace($snippet))
+                : Format::truncate(Format::text($snippet));
+        } else {
+            $description = Endpoint::description($post);
+        }
 
         $result = new self(
             title: Format::text(get_the_title($post)),

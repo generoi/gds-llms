@@ -5,6 +5,7 @@ namespace GeneroWP\Llms\LlmsTxt;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Integrations\WooCommerce;
 use GeneroWP\Llms\Languages\Languages;
+use GeneroWP\Llms\Markdown\Blocks;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use GeneroWP\Llms\Markdown\JsonLd;
 use GeneroWP\Llms\Post;
@@ -164,19 +165,29 @@ class Document
      */
     public static function description(int $postId, bool $generated = true): string
     {
-        $description = Seo::description($postId);
-
-        if ($description === null) {
+        $post = get_post($postId);
+        if (! $post || $post->post_password !== '') {
             return '';
         }
 
-        if ($description !== '') {
-            return Format::truncate(Format::text($description));
+        return self::descriptionFromSeo($post, Seo::description($postId), $generated);
+    }
+
+    /**
+     * Build a post's description from an already-fetched SEO description
+     * (`null` = noindex, `''` = none written), avoiding duplicate SEO lookups.
+     */
+    public static function descriptionFromSeo(WP_Post $post, ?string $seoDescription, bool $generated = true): string
+    {
+        if ($post->post_password !== '' || $seoDescription === null) {
+            return '';
         }
 
-        $post = get_post($postId);
+        if ($seoDescription !== '') {
+            return Format::truncate(Format::text($seoDescription));
+        }
 
-        if (! $post || (! $generated && ! has_excerpt($post))) {
+        if (! $generated && ! has_excerpt($post)) {
             return '';
         }
 
@@ -192,13 +203,63 @@ class Document
         // ("AcmeMain Street 1"). A space before each break and
         // block-level closing tag keeps them apart.
         $space = fn (string $html) => Format::replace('#(?=<br\b|</(?:p|div|li|dt|dd|td|th|tr|h[1-6]|figcaption|blockquote)>)#i', ' ', self::withoutOwnHeading($html, $post));
-        add_filter('the_content', $space, PHP_INT_MAX);
 
-        try {
-            return Format::truncate(Format::text(get_the_excerpt($post)));
-        } finally {
-            remove_filter('the_content', $space, PHP_INT_MAX);
+        return Blocks::whileRendering(static function () use ($post, $space): string {
+            if (has_blocks($post->post_content)) {
+                $opening = self::openingBlockExcerpt($post->post_content);
+                if ($opening !== '') {
+                    $rendered = (string) apply_filters('the_content', $opening);
+                    $text = Format::truncate(Format::text($space($rendered)));
+                    if ($text !== '') {
+                        return $text;
+                    }
+                }
+            }
+
+            add_filter('the_content', $space, PHP_INT_MAX);
+
+            try {
+                return Format::truncate(Format::text(get_the_excerpt($post)));
+            } finally {
+                remove_filter('the_content', $space, PHP_INT_MAX);
+            }
+        });
+    }
+
+    /**
+     * Extract only the opening prose blocks of a block-built post (enough to
+     * cover MAX_DESCRIPTION after heading removal) so generating an excerpt for
+     * menus or archives does not render dozens of downstream dynamic blocks.
+     */
+    protected static function openingBlockExcerpt(string $content): string
+    {
+        $filtered = strip_shortcodes(excerpt_remove_blocks($content));
+        $blocks = parse_blocks($filtered);
+        $collected = [];
+        $chars = 0;
+        $limit = Format::MAX_DESCRIPTION * 4;
+
+        foreach ($blocks as $block) {
+            $name = $block['blockName'] ?? null;
+            if (is_string($name) && $name !== '' && Blocks::isExcluded($name)) {
+                continue;
+            }
+
+            $serialized = serialize_block($block);
+            $text = trim(wp_strip_all_tags($serialized));
+            if ($text === '') {
+                continue;
+            }
+
+            $collected[] = $serialized;
+            $chars += mb_strlen($text);
+
+            if ($chars >= $limit) {
+                break;
+            }
         }
+
+        return implode("\n", $collected);
     }
 
     /**
@@ -266,7 +327,7 @@ class Document
             'markdown' => $this->markdownSentence(),
             'search' => Search::sentence(),
             'commerce' => WooCommerce::commerceSentence(),
-            'catalogue' => $this->catalogue->sentence(),
+            'catalogue' => $this->catalogue->sentence($language),
             /**
              * Whether to list the other sites on the network.
              *
@@ -327,10 +388,10 @@ class Document
 
         $links = [];
 
-        foreach (get_sites(['archived' => 0, 'deleted' => 0, 'spam' => 0]) as $site) {
+        foreach (get_sites(['public' => 1, 'archived' => 0, 'deleted' => 0, 'spam' => 0]) as $site) {
             $blogId = (int) $site->blog_id;
 
-            if ($blogId === get_current_blog_id()) {
+            if ($blogId === get_current_blog_id() || ! get_blog_option($blogId, 'blog_public')) {
                 continue;
             }
 

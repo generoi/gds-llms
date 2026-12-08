@@ -176,16 +176,21 @@ class Endpoint
         header('X-Robots-Tag: noindex');
         header('Content-Signal: '.Robots::contentSignal());
         header('Content-Usage: '.Robots::contentUsage());
-        CacheControl::send();
 
-        CacheTags::send(fn () => [
-            CoreTags::posts($response['posts']),
-            CoreTags::anyTerm((new Catalogue)->taxonomies()),
-            array_map([CoreTags::class, 'navigation'], array_keys((new Menus)->locations())),
-            // The only two of OPTIONS sage-cachetags purges by tag; the rest are
-            // rare enough to leave to the CDN's own expiry or a deploy's flush.
-            CacheTags::options(['blogname', 'blogdescription']),
-        ], self::url($language));
+        if (CacheControl::isPrivateRequest()) {
+            nocache_headers();
+        } else {
+            CacheControl::send();
+
+            CacheTags::send(fn () => [
+                CoreTags::posts($response['posts']),
+                CoreTags::anyTerm((new Catalogue)->taxonomies()),
+                array_map([CoreTags::class, 'navigation'], array_keys((new Menus)->locations())),
+                // The only two of OPTIONS sage-cachetags purges by tag; the rest are
+                // rare enough to leave to the CDN's own expiry or a deploy's flush.
+                CacheTags::options(['blogname', 'blogdescription']),
+            ], self::url($language));
+        }
 
         echo $response['body'];
         exit;
@@ -221,8 +226,9 @@ class Endpoint
      */
     public function response(string $language): array
     {
+        $private = CacheControl::isPrivateRequest();
         $key = $this->cacheKey($language);
-        $cached = is_user_logged_in() ? false : get_transient($key);
+        $cached = $private ? false : get_transient($key);
 
         if (is_array($cached) && isset($cached['body'], $cached['posts'])) {
             return $cached;
@@ -231,7 +237,7 @@ class Endpoint
         $document = new Document;
         $response = ['body' => $document->build($language), 'posts' => $document->posts()];
 
-        if (! is_user_logged_in()) {
+        if (! $private) {
             set_transient($key, $response, self::CACHE_TTL);
         }
 

@@ -17,6 +17,12 @@ use GeneroWP\Llms\Markdown\Html;
 class FacetWP
 {
     /**
+     * Maximum page links emitted for a FacetWP pager before switching to a
+     * bounded window around the current page.
+     */
+    public const MAX_PAGER_LINKS = 20;
+
+    /**
      * Facet render output captured during `wp_footer`, before the output buffer
      * display handler runs.
      *
@@ -117,7 +123,11 @@ class FacetWP
             // A pager's label is an admin name ("pagination") no visitor sees.
             $label = $isPager ? __('Pages') : (string) ($output['settings']['labels'][$name] ?? $name);
             $links = $isPager
-                ? self::pages($base, (int) ($output['settings']['pager']['total_pages'] ?? 1))
+                ? self::pages(
+                    $base,
+                    (int) ($output['settings']['pager']['total_pages'] ?? 1),
+                    (int) ($output['settings']['pager']['page'] ?? 1),
+                )
                 : self::choices($name, (string) $facetHtml, $base);
 
             $html = preg_replace_callback(
@@ -149,7 +159,17 @@ class FacetWP
         $choices = [];
 
         foreach (Html::parse($facetHtml)->querySelectorAll('option[value]:not([value=""]), [data-value]:not([data-value=""])') as $choice) {
-            $value = (string) ($choice->getAttribute('value') ?: $choice->getAttribute('data-value'));
+            if ($choice->hasAttribute('disabled') || $choice->classList->contains('disabled')) {
+                continue;
+            }
+
+            $value = $choice->hasAttribute('value')
+                ? (string) $choice->getAttribute('value')
+                : (string) $choice->getAttribute('data-value');
+            if ($value === '') {
+                continue;
+            }
+
             $parts = [];
             $count = null;
 
@@ -173,6 +193,10 @@ class FacetWP
             if ($count === null && preg_match('/^(.*)\s+\((\d+)\)$/', $label, $match)) {
                 $label = trim($match[1]);
                 $count = (int) $match[2];
+            }
+
+            if ($count === 0) {
+                continue;
             }
 
             $depth = 0;
@@ -208,43 +232,48 @@ class FacetWP
         unset($vars['paged']);
         $links = [];
 
-        foreach (Html::parse($facetHtml)->querySelectorAll('option[value]:not([value=""]), [data-value]:not([data-value=""])') as $choice) {
-            $value = (string) ($choice->getAttribute('value') ?: $choice->getAttribute('data-value'));
-            // A checkbox's label and count are separate spans, run together in textContent.
-            $parts = [];
-            foreach ($choice->childNodes as $child) {
-                if (! ($child instanceof Element && $child->classList->contains('facetwp-expand'))) {
-                    $parts[] = $child->textContent;
-                }
-            }
+        foreach (self::parseFacetChoices($facetHtml) as $choice) {
+            $label = $choice['count'] !== null
+                ? sprintf('%s (%d)', $choice['label'], $choice['count'])
+                : $choice['label'];
 
-            $depth = 0;
-            for ($parent = $choice->parentElement; $parent; $parent = $parent->parentElement) {
-                $depth += (int) $parent->classList->contains('facetwp-depth');
-            }
-
-            $links[] = [Format::text(implode(' ', $parts)), self::url($base, [$name => [$value]] + $vars), $depth];
+            $links[] = [$label, self::url($base, [$name => [$choice['value']]] + $vars), $choice['depth']];
         }
 
         return $links;
     }
 
     /**
-     * Every page of the listing; the pager FacetWP renders shows a window of
-     * them.
+     * Pager links for the listing, bounded to a window around $current on
+     * very large catalogs so hundreds of pages do not bloat the DOM/markdown.
      *
      * @return list<array{string, string}> label and URL
      */
-    protected static function pages(string $base, int $total): array
+    protected static function pages(string $base, int $total, int $current = 1): array
     {
         if ($total <= 1) {
             return [];
         }
 
+        $current = max(1, min($current, $total));
+        if ($total <= self::MAX_PAGER_LINKS) {
+            $pageNumbers = range(1, $total);
+        } else {
+            $radius = 4;
+            $windowStart = max(2, $current - $radius);
+            $windowEnd = min($total - 1, $current + $radius);
+            $pageNumbers = array_values(array_unique([
+                1,
+                ...range($windowStart, $windowEnd),
+                $total,
+            ]));
+            sort($pageNumbers);
+        }
+
         $vars = FWP()->request->url_vars;
         $links = [];
 
-        for ($page = 1; $page <= $total; $page++) {
+        foreach ($pageNumbers as $page) {
             $links[] = [(string) $page, self::url($base, $page === 1 ? array_diff_key($vars, ['paged' => 1]) : ['paged' => $page] + $vars)];
         }
 
@@ -263,7 +292,13 @@ class FacetWP
             $query[$prefix.$name] = implode(',', (array) $value);
         }
 
-        return $query ? $base.'?'.http_build_query($query) : $base;
+        if (! $query) {
+            return $base;
+        }
+
+        $separator = str_contains($base, '?') ? '&' : '?';
+
+        return $base.$separator.http_build_query($query);
     }
 
     /**

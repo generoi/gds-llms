@@ -59,4 +59,24 @@ class CacheControlTest extends WP_UnitTestCase
             $this->assertFalse(CacheControl::shouldSend($headers, replacePublic: true));
         }
     }
+
+    public function test_postpass_cookie_and_password_protected_post_disable_shared_caching(): void
+    {
+        $cookieName = 'wp-postpass_'.COOKIEHASH;
+        $_COOKIE[$cookieName] = 'hashed-secret';
+
+        try {
+            $this->assertTrue(CacheControl::isPrivateRequest());
+            $this->assertSame('', CacheControl::value());
+            $this->assertSame('', CacheControl::searchValue());
+        } finally {
+            unset($_COOKIE[$cookieName]);
+        }
+
+        $post = self::factory()->post->create(['post_password' => 'secret']);
+        $this->go_to(get_permalink($post));
+
+        $this->assertTrue(CacheControl::isPasswordProtectedPost());
+        $this->assertSame('', CacheControl::value());
+    }
 }

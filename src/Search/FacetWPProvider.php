@@ -169,13 +169,20 @@ class FacetWPProvider implements Provider
             return (new WordPressProvider)->search($request);
         }
 
-        $queryArgs = array_merge([
-            'post_type' => WordPressProvider::postTypes(),
+        $isNamedTemplate = $this->template !== 'wp';
+        $defaults = [
             'post_status' => 'publish',
+            'has_password' => false,
+        ];
+        if (! $isNamedTemplate) {
+            $defaults['post_type'] = WordPressProvider::postTypes();
+        }
+
+        $queryArgs = array_merge($defaults, $this->queryArgs, [
             'posts_per_page' => $request->perPage,
             'paged' => $request->page,
             'facetwp' => true,
-        ], $this->queryArgs);
+        ]);
 
         if ($request->query !== '' && $this->searchFacet === '') {
             $queryArgs['s'] = $request->query;
@@ -200,6 +207,12 @@ class FacetWPProvider implements Provider
                 $facetName = $this->paramToFacet[$param];
                 $selected[$facetName] = is_array($value) ? array_values($value) : [(string) $value];
             } else {
+                // Skip router-injected `type` when a named template or explicit
+                // queryArgs already pins post_type.
+                if ($param === 'type' && ($isNamedTemplate || isset($this->queryArgs['post_type']))) {
+                    continue;
+                }
+
                 // Non-facet filters added via hooks (e.g. Polylang `lang`) apply to query_args.
                 $definition = $request->filterDefinitions[$param] ?? null;
                 if ($definition instanceof QueryFilter) {
@@ -238,14 +251,43 @@ class FacetWPProvider implements Provider
 
         $fwp = FWP();
         $prevQueryVars = $fwp->request->query_vars;
-        $prevQueryArgs = $fwp->facet->query_args;
         $prevFiltered = $fwp->is_filtered;
         $prevModified = $fwp->is_modified;
+
+        // Snapshot all mutable FacetWP_Renderer properties so render() never
+        // leaks state into the rest of the request.
+        $facetProps = ['query', 'query_args', 'facets', 'http_params', 'template', 'pager_args', 'ajax_params'];
+        $prevFacetState = [];
+        foreach ($facetProps as $prop) {
+            if (property_exists($fwp->facet, $prop)) {
+                $prevFacetState[$prop] = $fwp->facet->$prop;
+            }
+        }
 
         $requestedLang = $request->filter('lang');
         $lang = is_string($requestedLang) && $requestedLang !== '' ? $requestedLang : null;
 
-        $mergeQueryArgs = static fn (array $args): array => array_merge($args, $queryArgs);
+        $mergeQueryArgs = static function (array $args) use ($queryArgs): array {
+            $merged = array_merge($args, $queryArgs);
+
+            if (! empty($args['tax_query']) && is_array($args['tax_query']) && ! empty($queryArgs['tax_query']) && is_array($queryArgs['tax_query'])) {
+                $merged['tax_query'] = [
+                    'relation' => 'AND',
+                    $args['tax_query'],
+                    $queryArgs['tax_query'],
+                ];
+            }
+
+            if (! empty($args['meta_query']) && is_array($args['meta_query']) && ! empty($queryArgs['meta_query']) && is_array($queryArgs['meta_query'])) {
+                $merged['meta_query'] = [
+                    'relation' => 'AND',
+                    $args['meta_query'],
+                    $queryArgs['meta_query'],
+                ];
+            }
+
+            return $merged;
+        };
         // Keep facetwp-i18n's preloader (priority 10) from forcing pll_current_language()
         // over an explicit `&lang=` or an all-languages /.well-known/search request.
         $syncRenderLang = static function (array $renderParams) use ($lang): array {
@@ -266,7 +308,7 @@ class FacetWPProvider implements Provider
         add_filter('facetwp_render_params', $syncRenderLang, 20);
 
         try {
-            if ($this->template === 'wp') {
+            if (! $isNamedTemplate) {
                 $fwp->request->query_vars = $queryArgs;
             }
             $fwp->facet->query_args = null;
@@ -279,30 +321,45 @@ class FacetWPProvider implements Provider
             remove_filter('facetwp_query_args', $mergeQueryArgs, 1);
             remove_filter('facetwp_render_params', $syncRenderLang, 20);
             $fwp->request->query_vars = $prevQueryVars;
-            $fwp->facet->query_args = $prevQueryArgs;
+            foreach ($prevFacetState as $prop => $value) {
+                $fwp->facet->$prop = $value;
+            }
             $fwp->is_filtered = $prevFiltered;
             $fwp->is_modified = $prevModified;
         }
 
-        $posts = $query instanceof WP_Query
-            ? array_values(array_filter(
-                $query->posts,
-                static fn ($post) => $post instanceof WP_Post && Endpoint::isPostVisible($post),
-            ))
+        $rawPosts = $query instanceof WP_Query
+            ? array_values(array_filter($query->posts, static fn ($post) => $post instanceof WP_Post))
             : [];
+        $posts = [];
+        $hiddenCount = 0;
+
+        foreach ($rawPosts as $post) {
+            if (! Endpoint::isPostVisible($post, $request)) {
+                $hiddenCount++;
+
+                continue;
+            }
+            $posts[] = $post;
+        }
 
         $results = array_map(static fn (WP_Post $post) => Result::fromPost($post), array_slice($posts, 0, $request->perPage));
 
         $pager = is_array($output['settings']['pager'] ?? null) ? $output['settings']['pager'] : [];
-        $total = isset($pager['total_rows'])
+        $rawTotal = isset($pager['total_rows'])
             ? (int) $pager['total_rows']
             : ($query instanceof WP_Query ? (int) $query->found_posts : count($results));
-        $pages = isset($pager['total_pages'])
-            ? max(1, (int) $pager['total_pages'])
-            : max(1, (int) ceil($total / max(1, $request->perPage)));
+        $total = max(count($results), $rawTotal - $hiddenCount);
+        $pages = $hiddenCount > 0 || ! isset($pager['total_pages'])
+            ? max(1, (int) ceil($total / max(1, $request->perPage)))
+            : max(1, (int) $pager['total_pages']);
 
         $facets = $this->buildFacets($output);
-        $postTypes = array_values(array_filter((array) ($queryArgs['post_type'] ?? []), 'is_string'));
+        $rawTypes = $queryArgs['post_type'] ?? ($query instanceof WP_Query ? $query->get('post_type') : []);
+        $postTypes = array_values(array_filter((array) $rawTypes, 'is_string'));
+        if (in_array('any', $postTypes, true)) {
+            $postTypes = WordPressProvider::postTypes();
+        }
 
         return new Response(
             results: $results,

@@ -30,6 +30,11 @@ function pll_languages_list(array $args = []): array
 
 function pll_current_language(): string|false
 {
+    $curlang = PLL()->curlang ?? null;
+    if ($curlang instanceof PLL_Language) {
+        return $curlang->slug;
+    }
+
     return $GLOBALS['pll_current_language'] ?? false;
 }
 
@@ -54,7 +59,10 @@ function pll_is_translated_post_type(string $post_type): bool
 
 function PLL(): object
 {
-    return (object) [
+    static $instance = null;
+
+    return $instance ??= (object) [
+        'curlang' => null,
         'model' => new class
         {
             /**

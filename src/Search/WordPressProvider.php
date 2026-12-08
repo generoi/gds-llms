@@ -145,7 +145,7 @@ class WordPressProvider implements Provider
         $hiddenCount = 0;
 
         foreach ($rawPosts as $post) {
-            if (! Endpoint::isPostVisible($post)) {
+            if (! Endpoint::isPostVisible($post, $request)) {
                 $hiddenCount++;
 
                 continue;
@@ -161,12 +161,17 @@ class WordPressProvider implements Provider
         $found = max(count($visible), (int) $query->found_posts - $hiddenCount);
         $pages = $found > 0 ? (int) ceil($found / $request->perPage) : 1;
 
+        $queriedTypes = array_values(array_filter((array) ($args['post_type'] ?? []), 'is_string'));
+        if ($queriedTypes === [] || in_array('any', $queriedTypes, true)) {
+            $queriedTypes = $this->searchablePostTypes();
+        }
+
         return new Response(
             results: $results,
             total: $found,
             page: $request->page,
             pages: max(1, $pages),
-            cacheTags: [CacheTags::anyArchive($this->searchablePostTypes())],
+            cacheTags: [CacheTags::anyArchive($queriedTypes)],
         );
     }
 
@@ -177,14 +182,11 @@ class WordPressProvider implements Provider
      */
     protected function buildQueryArgs(Request $request): array
     {
-        // Ask for twice as many on page 1 so dropping hidden/noindex posts rarely
-        // leaves the first page short. Subsequent pages keep exact SQL pagination.
-        $fetchCount = $request->page === 1 ? $request->perPage * 2 : $request->perPage;
-
         $args = [
             'post_type' => $this->searchablePostTypes(),
             'post_status' => 'publish',
-            'posts_per_page' => $fetchCount,
+            'has_password' => false,
+            'posts_per_page' => $request->perPage,
             'paged' => $request->page,
             'no_found_rows' => false,
             'ignore_sticky_posts' => true,
