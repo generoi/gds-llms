@@ -31,16 +31,42 @@ class RouterProvider implements Provider
         $types = array_values(array_filter((array) $request->filter('type', []), 'is_string'));
 
         if (count($types) === 1 && isset($this->byType[$types[0]])) {
-            return $this->byType[$types[0]]->search($request);
+            return $this->dispatch($this->byType[$types[0]], $request);
         }
 
-        // If every active scoped filter belongs to a single routed type, route there.
-        $inferred = $this->inferRoutedType($request);
-        if ($inferred !== null) {
-            return $this->byType[$inferred]->search($request);
+        // Only infer a routed type when no explicit `type` filter was provided;
+        // an explicit multi-type request (`type=post,product`) stays on default.
+        if ($types === []) {
+            $inferred = $this->inferRoutedType($request);
+            if ($inferred !== null) {
+                return $this->dispatch($this->byType[$inferred], $request);
+            }
         }
 
-        return $this->default->search($request);
+        return $this->dispatch($this->default, $request);
+    }
+
+    /**
+     * Dispatch to $target, clearing any unioned sort key that $target itself
+     * does not support.
+     */
+    protected function dispatch(Provider $target, Request $request): Response
+    {
+        if ($request->sort !== '') {
+            $supported = $target->sorts();
+            if ($supported !== [] && ! in_array($request->sort, $supported, true)) {
+                $request = new Request(
+                    query: $request->query,
+                    page: $request->page,
+                    perPage: $request->perPage,
+                    sort: '',
+                    filters: $request->filters,
+                    filterDefinitions: $request->filterDefinitions,
+                );
+            }
+        }
+
+        return $target->search($request);
     }
 
     /**
@@ -52,7 +78,7 @@ class RouterProvider implements Provider
     public function filters(): array
     {
         $byName = [];
-        $types = [];
+        $types = $this->default instanceof WordPressProvider ? $this->default->searchablePostTypes() : [];
 
         foreach ($this->default->filters() as $filter) {
             if ($filter->name() === 'type' && $filter instanceof Filter) {

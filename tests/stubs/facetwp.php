@@ -68,6 +68,21 @@ class FacetWP_Renderer
     /** @var array<string, mixed>|null */
     public $query_args = null;
 
+    /** @var array<int|string, mixed>|null */
+    public $facets = null;
+
+    /** @var array<string, mixed>|null */
+    public $http_params = null;
+
+    /** @var array<string, mixed>|null */
+    public $template = null;
+
+    /** @var array<string, mixed>|null */
+    public $pager_args = null;
+
+    /** @var array<string, mixed>|null */
+    public $ajax_params = null;
+
     /** @var array<string, mixed>|null */
     public $lastParams = null;
 

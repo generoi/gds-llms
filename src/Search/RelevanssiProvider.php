@@ -26,27 +26,48 @@ class RelevanssiProvider extends WordPressProvider
             return parent::executeQuery($args, $request);
         }
 
+        return self::runRelevanssiQuery($args);
+    }
+
+    /**
+     * Execute a keyword query through Relevanssi with Polylang's all-languages
+     * option forced `'on'` (so PolylangProvider's `language` `tax_query` is the
+     * single source of truth for both all-languages and explicit `&lang=` queries,
+     * including HTTP QUERY / programmatic calls), hydrate `stdClass` rows, adjust
+     * `found_posts` for stripped synthetic rows, and batch-prime meta/term caches.
+     *
+     * @param  array<string, mixed>  $args
+     */
+    public static function runRelevanssiQuery(array $args): WP_Query
+    {
         $query = new WP_Query;
         $query->parse_query($args);
 
-        $explicitLang = $request->filter('lang', '');
-        $disableAllLanguages = is_string($explicitLang) && $explicitLang !== ''
-            ? static fn (): string => 'off'
-            : null;
-
-        if ($disableAllLanguages !== null) {
-            add_filter('pre_option_relevanssi_polylang_all_languages', $disableAllLanguages, PHP_INT_MAX);
-        }
+        $allowAllLanguages = static fn (): string => 'on';
+        add_filter('pre_option_relevanssi_polylang_all_languages', $allowAllLanguages, PHP_INT_MAX);
 
         try {
             Relevanssi::query($query);
         } finally {
-            if ($disableAllLanguages !== null) {
-                remove_filter('pre_option_relevanssi_polylang_all_languages', $disableAllLanguages, PHP_INT_MAX);
-            }
+            remove_filter('pre_option_relevanssi_polylang_all_languages', $allowAllLanguages, PHP_INT_MAX);
         }
 
-        $query->posts = array_values(array_filter(array_map([self::class, 'hydratePost'], $query->posts)));
+        $originalCount = count($query->posts);
+        $hydrated = array_values(array_filter(array_map([self::class, 'hydratePost'], $query->posts)));
+        $dropped = $originalCount - count($hydrated);
+
+        $query->posts = $hydrated;
+        $query->post_count = count($hydrated);
+        if ($dropped > 0) {
+            $query->found_posts = max(count($hydrated), (int) $query->found_posts - $dropped);
+        }
+
+        if ($hydrated !== []) {
+            $ids = array_map(static fn (WP_Post $post): int => $post->ID, $hydrated);
+            $types = array_values(array_unique(array_map(static fn (WP_Post $post): string => $post->post_type, $hydrated)));
+            update_postmeta_cache($ids);
+            update_object_term_cache($ids, $types);
+        }
 
         return $query;
     }
@@ -88,6 +109,7 @@ class RelevanssiProvider extends WordPressProvider
             post: $post,
             snippet: Relevanssi::snippet($post, $request->query),
             score: Relevanssi::score($post),
+            plainSnippet: true,
         );
     }
 }

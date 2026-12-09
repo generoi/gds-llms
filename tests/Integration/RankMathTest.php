@@ -2,6 +2,7 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
+use GeneroWP\Llms\Markdown\ContentSource;
 use GeneroWP\Llms\Markdown\Endpoint;
 use GeneroWP\Llms\Search\Endpoint as Search;
 use WP_UnitTestCase;
@@ -59,5 +60,13 @@ class RankMathTest extends WP_UnitTestCase
         $GLOBALS['rank_math_noindex'] = [$term];
         $this->assertTrue((new Endpoint)->isAvailable());
         $this->assertSame('', (new Endpoint)->alternateUrl());
+    }
+
+    public function test_content_source_falls_back_to_rank_math_description(): void
+    {
+        $post = self::factory()->post->create_and_get(['post_title' => 'Valve', 'post_excerpt' => '', 'post_content' => '<p>Body.</p>']);
+        update_post_meta($post->ID, 'rank_math_description', 'Rank Math valve description.');
+        $html = (new ContentSource($post))->html();
+        $this->assertStringContainsString('content="Rank Math valve description."', $html);
     }
 }

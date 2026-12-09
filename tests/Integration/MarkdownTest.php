@@ -545,4 +545,63 @@ class MarkdownTest extends WP_UnitTestCase
         $this->assertContains('Cache-Control: no-store', $source->headers);
         $this->assertSame(['conversion failed'], $source->logged);
     }
+
+    public function test_page_source_passes_non_2xx_responses_through_untouched(): void
+    {
+        foreach ([403, 404, 500, 503] as $errorCode) {
+            $source = new class($errorCode) extends PageSource
+            {
+                public function __construct(public int $status) {}
+
+                protected function statusCode(): int|false
+                {
+                    return $this->status;
+                }
+            };
+
+            $called = false;
+            ob_start();
+            $source->start(function (string $html) use (&$called): string {
+                $called = true;
+
+                return 'converted';
+            });
+            echo '<p>Error '.$errorCode.'</p>';
+            ob_end_flush();
+            $output = (string) ob_get_clean();
+
+            $this->assertFalse($called, "Status {$errorCode} must not be converted to 200 OK markdown.");
+            $this->assertSame('<p>Error '.$errorCode.'</p>', $output);
+        }
+    }
+
+    public function test_rewrite_request_uri_handles_double_slash_and_skips_rest_routes(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['REQUEST_URI'] = '/wp-json/gds/v1/md/';
+        $this->assertFalse((new Markdown)->rewriteRequestUri());
+        $this->assertSame('/wp-json/gds/v1/md/', $_SERVER['REQUEST_URI']);
+
+        $_SERVER['REQUEST_URI'] = '//evil.example/about/md/?x=1';
+        $this->assertTrue((new Markdown)->rewriteRequestUri());
+        $this->assertSame('//evil.example/about/?x=1', $_SERVER['REQUEST_URI']);
+    }
+
+    public function test_archive_pagination_links_strip_query_strings(): void
+    {
+        create_initial_taxonomies();
+        flush_rewrite_rules();
+        update_option('posts_per_page', 1);
+        $category = self::factory()->category->create(['name' => 'News']);
+        self::factory()->post->create_many(2, ['post_category' => [$category]]);
+
+        $_SERVER['REQUEST_URI'] = '/category/news/?utm_source=evil';
+        $this->go_to(get_category_link($category).'?utm_source=evil');
+
+        $endpoint = new Markdown;
+        $markdown = $endpoint->markdown($endpoint->source());
+
+        $this->assertStringContainsString('/category/news/page/2/md/)', $markdown);
+        $this->assertStringNotContainsString('utm_source=evil', $markdown);
+    }
 }

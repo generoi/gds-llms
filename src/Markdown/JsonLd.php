@@ -21,6 +21,10 @@ class JsonLd
      */
     public static function trim(array $blocks): array
     {
+        if ($blocks === []) {
+            return [];
+        }
+
         /**
          * The schema.org types left out of a page's JSON-LD. A node goes when
          * every one of its types is listed, so a `["WebPage","FAQPage"]` stays.
@@ -28,7 +32,7 @@ class JsonLd
          * @param  string[]  $types
          */
         $dropped = (array) apply_filters('gds/llms/json_ld_dropped_types', self::DROPPED);
-        $organization = self::organization();
+        $organization = null;
         $trimmed = [];
 
         foreach ($blocks as $block) {
@@ -44,7 +48,7 @@ class JsonLd
             foreach ($graph ?? [$block] as $node) {
                 if (! is_array($node)) {
                     $nodes[] = $node;
-                } elseif ($organization && self::isSame($node, $organization)) {
+                } elseif (in_array('Organization', (array) ($node['@type'] ?? []), true) && ($organization ??= self::organization()) && self::isSame($node, $organization)) {
                     continue;
                 } elseif (! self::isOnly($node, $dropped)) {
                     $nodes[] = $node;

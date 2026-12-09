@@ -788,7 +788,7 @@ class SearchTest extends WP_UnitTestCase
         $this->assertSame(1, substr_count($clauses['join'], 'wc_product_meta_lookup AS gds_wc_lookup'));
         $this->assertStringContainsString('gds_wc_lookup.max_price >= 100', $where);
         $this->assertStringContainsString('gds_wc_lookup.min_price <= 500', $where);
-        $this->assertStringContainsString("gds_wc_lookup.stock_status = 'instock'", $where);
+        $this->assertStringContainsString("gds_wc_lookup.stock_status IN ('instock', 'onbackorder')", $where);
         $this->assertStringContainsString('gds_wc_lookup.onsale = 1', $where);
         $this->assertStringContainsString('gds_wc_lookup.average_rating >= 4.5', $where);
         $this->assertStringContainsString("gds_wc_lookup.sku LIKE 'HM250%'", $where);
@@ -1112,6 +1112,187 @@ class SearchTest extends WP_UnitTestCase
         } finally {
             remove_action('gds/llms/search_handled', $listener, 10);
             wp_using_ext_object_cache($wasExternal);
+        }
+    }
+
+    public function test_password_protected_posts_are_excluded_and_postpass_cookie_bypasses_object_cache(): void
+    {
+        $public = self::factory()->post->create(['post_title' => 'Public Valve', 'post_excerpt' => 'Public summary.']);
+        $protected = self::factory()->post->create([
+            'post_title' => 'Secret Valve',
+            'post_password' => 'topsecret',
+            'post_excerpt' => 'Confidential pricing.',
+        ]);
+
+        // Even with a valid wp-postpass cookie, Result::fromPost omits the snippet and search excludes it.
+        $cookieName = 'wp-postpass_'.COOKIEHASH;
+        $_COOKIE[$cookieName] = wp_hash_password('topsecret');
+
+        $wasExternal = wp_using_ext_object_cache();
+        wp_using_ext_object_cache(true);
+
+        try {
+            $response = (new Search)->handle(['q' => 'Valve']);
+            $this->assertSame([$public], wp_list_pluck($response['posts'], 'ID'));
+            $this->assertStringNotContainsString('Confidential pricing', $response['body']);
+
+            $result = Result::fromPost(get_post($protected));
+            $this->assertSame('', $result->snippet);
+
+            $this->assertSame(0, Search::objectCacheTtl(new Request(query: 'Valve'), Search::provider()));
+        } finally {
+            unset($_COOKIE[$cookieName]);
+            wp_using_ext_object_cache($wasExternal);
+        }
+    }
+
+    public function test_filter_validation_hardening_and_disjoint_filter_scopes(): void
+    {
+        $this->registerProductSchema();
+
+        // Overlong item rejected.
+        $tooLong = (new Search)->handle(['category' => str_repeat('a', Filter::MAX_ITEM_LENGTH + 1)]);
+        $this->assertSame(400, $tooLong['status']);
+        $this->assertStringContainsString('too long', $tooLong['body']);
+
+        // Non-finite float rejected.
+        $inf = (new Search)->handle(['min_price' => '1e999']);
+        $this->assertSame(400, $inf['status']);
+        $this->assertStringContainsString('finite number', $inf['body']);
+
+        // Backticks / newlines stripped from reflected invalid enum values.
+        $inject = (new Search)->handle(['q' => 'pumps', 'type' => "bad`\n## Injected"]);
+        $this->assertSame(400, $inject['status']);
+        $this->assertStringNotContainsString("\n## Injected", $inject['body']);
+
+        // Disjoint scoped filters rejected even without explicit `type`.
+        $disjoint = (new Search)->handle(['category' => 'news', 'min_price' => '100']);
+        $this->assertSame(400, $disjoint['status']);
+        $this->assertStringContainsString('`min_price` only applies to content type `product`.', $disjoint['body']);
+
+        // Nested array in range filter returns 400 cleanly.
+        $rangeFilter = Filter::range('price', 'Price');
+        $this->expectException(\InvalidArgumentException::class);
+        $rangeFilter->parse([['10'], '20']);
+    }
+
+    public function test_woocommerce_onbackorder_sort_guard_or_tax_query_and_variation_sku(): void
+    {
+        $this->registerProductSchema();
+        if (! post_type_exists('product_variation')) {
+            register_post_type('product_variation', ['public' => false]);
+        }
+
+        $backorder = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Backorder Lift']);
+        update_post_meta($backorder, '_stock_status', 'onbackorder');
+
+        $inStock = (new Search)->handle(['in_stock' => 'true']);
+        $this->assertContains($backorder, wp_list_pluck($inStock['posts'], 'ID'));
+
+        // Product sort does not corrupt non-product query (`type=post&sort=price_asc`).
+        $article = self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Plain Article']);
+        $sortedPosts = (new Search)->handle(['type' => 'post', 'sort' => 'price_asc']);
+        $this->assertContains($article, wp_list_pluck($sortedPosts['posts'], 'ID'));
+
+        // Catalog visibility wraps existing OR tax_query in AND and applies to non-WordPressProvider.
+        $dummyProvider = new class implements Provider
+        {
+            public function search(Request $request): Response
+            {
+                return new Response([]);
+            }
+
+            public function filters(): array
+            {
+                return [];
+            }
+
+            public function sorts(): array
+            {
+                return ['relevance'];
+            }
+
+            public function supportsNaturalLanguage(): bool
+            {
+                return false;
+            }
+        };
+        $orTaxQuery = [
+            'relation' => 'OR',
+            ['taxonomy' => 'product_cat', 'field' => 'slug', 'terms' => ['a']],
+            ['taxonomy' => 'product_tag', 'field' => 'slug', 'terms' => ['b']],
+        ];
+        $filtered = WooCommerce::searchQueryArgs(
+            ['post_type' => 'any', 'tax_query' => $orTaxQuery],
+            new Request(query: 'lift'),
+            $dummyProvider,
+        );
+        $this->assertSame('AND', $filtered['tax_query']['relation']);
+        $this->assertSame('product_visibility', $filtered['tax_query'][0]['taxonomy']);
+        $this->assertSame($orTaxQuery, $filtered['tax_query'][1]);
+
+        // Variation SKU resolves to parent product ID and page 2 stays consistent.
+        $parent = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Modular Lift']);
+        $variation = self::factory()->post->create([
+            'post_type' => 'product_variation',
+            'post_parent' => $parent,
+            'post_status' => 'publish',
+        ]);
+        update_post_meta($variation, '_sku', 'VAR-4000');
+
+        $provider = new WooCommerceProvider(useRelevanssi: false);
+        $skuPage1 = (new Search)->handle(['q' => 'VAR-4000'], $provider);
+        $this->assertSame([$parent], wp_list_pluck($skuPage1['posts'], 'ID'));
+
+        $skuPage2 = (new Search)->handle(['q' => 'VAR-4000', 'page' => '2'], $provider);
+        $this->assertSame([], $skuPage2['posts']);
+        $this->assertStringContainsString('Previous page (1 of 1)', $skuPage2['body']);
+    }
+
+    public function test_search_preserves_angle_brackets(): void
+    {
+        $post = self::factory()->post->create([
+            'post_title' => 'Using &lt;div&gt; tags',
+            'post_excerpt' => 'Example &lt;span&gt; snippet.',
+        ]);
+
+        $response = (new Search)->handle(['q' => 'tags']);
+        $this->assertStringContainsString('Using <div> tags', $response['body']);
+        $this->assertStringContainsString('Example <span> snippet.', $response['body']);
+        $this->assertSame([$post], wp_list_pluck($response['posts'], 'ID'));
+    }
+
+    public function test_router_provider_keeps_explicit_multi_type_on_default_and_seeds_single_default_type(): void
+    {
+        $this->registerProductSchema();
+        $post = self::factory()->post->create(['post_type' => 'post', 'post_title' => 'Shared Term']);
+        $product = self::factory()->post->create(['post_type' => 'product', 'post_title' => 'Shared Term']);
+
+        $defaultFilter = static fn (): array => ['post'];
+        add_filter('gds/llms/search_post_types', $defaultFilter);
+        try {
+            $router = new RouterProvider(
+                default: new WordPressProvider,
+                byType: ['product' => new WooCommerceProvider(useRelevanssi: false)],
+            );
+
+            $typeFilter = null;
+            foreach ($router->filters() as $filter) {
+                if ($filter->name() === 'type' && $filter instanceof Filter) {
+                    $typeFilter = $filter;
+                }
+            }
+            $this->assertNotNull($typeFilter);
+            $this->assertContains('post', $typeFilter->values);
+            $this->assertContains('product', $typeFilter->values);
+
+            // Explicit multi-type stays on default instead of routing to WooCommerceProvider.
+            $multi = (new Search)->handle(['q' => 'Shared Term', 'type' => 'post,product'], $router);
+            $ids = wp_list_pluck($multi['posts'], 'ID');
+            $this->assertContains($post, $ids);
+            $this->assertContains($product, $ids);
+        } finally {
+            remove_filter('gds/llms/search_post_types', $defaultFilter);
         }
     }
 }

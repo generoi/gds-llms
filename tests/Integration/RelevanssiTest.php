@@ -4,6 +4,7 @@ namespace GeneroWP\Llms\Tests\Integration;
 
 use GeneroWP\Llms\Search\Endpoint as Search;
 use GeneroWP\Llms\Search\RelevanssiProvider;
+use GeneroWP\Llms\Search\WooCommerceProvider;
 use WP_Post;
 use WP_Query;
 use WP_UnitTestCase;
@@ -152,8 +153,42 @@ class RelevanssiTest extends WP_UnitTestCase
         $this->assertSame(200, $response['status']);
         $this->assertSame([$post->ID], wp_list_pluck($response['posts'], 'ID'));
         $this->assertStringContainsString('[Polpa]('.get_permalink($post).')', $response['body']);
+        $this->assertStringContainsString('1 result.', $response['body']);
         $this->assertStringContainsString('Tomatoes from Parma.', $response['body']);
         $this->assertSame(19.25, $response['response']->results[0]->score);
         $this->assertStringNotContainsString('Chef', $response['body']);
+    }
+
+    public function test_relevanssi_forces_polylang_all_languages_on_and_woocommerce_provider_hydrates_stdclass(): void
+    {
+        register_post_type('product', ['public' => true, 'exclude_from_search' => false, 'label' => 'Products']);
+        $product = self::factory()->post->create_and_get([
+            'post_type' => 'product',
+            'post_title' => 'Hydraulic Lift',
+            'post_excerpt' => '',
+        ]);
+
+        $rawRow = (object) $product->to_array();
+        $rawRow->ID = (string) $product->ID;
+        $rawRow->relevanssi_excerpt = 'Using &lt;strong&gt;steel&lt;/strong&gt; frame.';
+
+        $seenOption = null;
+        $GLOBALS['relevanssi_do_query'] = function (WP_Query $query) use ($rawRow, &$seenOption) {
+            $seenOption = get_option('relevanssi_polylang_all_languages');
+            $query->posts = [$rawRow];
+            $query->found_posts = 1;
+            $query->post_count = 1;
+
+            return $query->posts;
+        };
+
+        update_option('relevanssi_polylang_all_languages', 'off');
+        $provider = new WooCommerceProvider(useRelevanssi: true);
+        $response = (new Search)->handle(['q' => 'lift'], $provider);
+
+        $this->assertSame('on', $seenOption);
+        $this->assertSame('off', get_option('relevanssi_polylang_all_languages'));
+        $this->assertSame([$product->ID], wp_list_pluck($response['posts'], 'ID'));
+        $this->assertStringContainsString('Using <strong>steel</strong> frame.', $response['body']);
     }
 }

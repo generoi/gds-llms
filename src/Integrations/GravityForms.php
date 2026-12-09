@@ -18,7 +18,7 @@ class GravityForms
      */
     public static function clean(Element $main): void
     {
-        Html::remove($main, '.gform_validation_container, .gfield_visibility_hidden');
+        Html::remove($main, '.gform_validation_container, .gfield_visibility_hidden, .gfield_visibility_administrative, .gform_hidden, .gfield--type-hidden, .gf_invisible');
 
         // The marker is set off from its label by CSS alone: "Name(Required)".
         foreach ($main->querySelectorAll('.gfield_required') as $marker) {

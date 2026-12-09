@@ -70,7 +70,7 @@ class PageSource
     protected function isHtmlResponse(): bool
     {
         $status = $this->statusCode();
-        if (is_int($status) && $status >= 300 && $status < 400) {
+        if (is_int($status) && ($status < 200 || $status >= 300)) {
             return false;
         }
 

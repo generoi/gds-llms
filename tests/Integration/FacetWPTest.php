@@ -425,4 +425,67 @@ class FacetWPTest extends WP_UnitTestCase
             remove_filter('gds/llms/search_filters', $langFilter, 10);
         }
     }
+
+    public function test_parse_facet_choices_keeps_zero_value_and_skips_disabled_and_zero_count(): void
+    {
+        $html = '<select class="facetwp-dropdown">'
+            .'<option value="">All</option>'
+            .'<option value="0">Zero (3)</option>'
+            .'<option value="empty" disabled>Empty (0)</option>'
+            .'<option value="ghost">Ghost (0)</option>'
+            .'</select>';
+
+        $choices = FacetWP::parseFacetChoices($html);
+
+        $this->assertCount(1, $choices);
+        $this->assertSame('0', $choices[0]['value']);
+        $this->assertSame('Zero', $choices[0]['label']);
+        $this->assertSame(3, $choices[0]['count']);
+    }
+
+    public function test_pager_is_windowed_on_large_catalogs_and_avoids_double_question_mark(): void
+    {
+        FWP()->facet->output['settings']['pager'] = ['page' => 50, 'total_rows' => 10000, 'total_pages' => 100];
+
+        $html = FacetWP::fill($this->page(), 'https://example.com/references/?lang=fi');
+
+        $this->assertStringContainsString('href="https://example.com/references/?lang=fi&#038;_paged=50"', $html);
+        $this->assertStringNotContainsString('??', $html);
+        $this->assertStringContainsString('href="https://example.com/references/?lang=fi&#038;_paged=100">100</a>', $html);
+        $this->assertLessThanOrEqual(FacetWP::MAX_PAGER_LINKS, substr_count($html, '_paged='));
+    }
+
+    public function test_facetwp_provider_restores_facet_state_and_subtracts_hidden_posts_from_total(): void
+    {
+        $visible = self::factory()->post->create_and_get(['post_title' => 'Visible']);
+        $hidden = self::factory()->post->create_and_get(['post_title' => 'Hidden']);
+
+        $query = new WP_Query;
+        $query->posts = [$visible, $hidden];
+        $query->found_posts = 2;
+        FWP()->facet->query = $query;
+        FWP()->facet->facets = ['original'];
+        FWP()->facet->output = [
+            'facets' => [],
+            'settings' => [
+                'labels' => [],
+                'pager' => ['page' => 1, 'total_rows' => 2, 'total_pages' => 1],
+            ],
+        ];
+
+        $hideFilter = static fn (bool $v, \WP_Post $p): bool => $v && $p->ID !== $hidden->ID;
+        add_filter('gds/llms/search_post_visible', $hideFilter, 10, 2);
+
+        try {
+            $provider = FacetWPProvider::make(facets: [], queryArgs: ['post_type' => 'post']);
+            $response = (new Search)->handle(['q' => 'test'], $provider);
+
+            $this->assertSame([$visible->ID], wp_list_pluck($response['posts'], 'ID'));
+            $this->assertSame(1, $response['response']->total);
+            $this->assertSame(['original'], FWP()->facet->facets);
+        } finally {
+            remove_filter('gds/llms/search_post_visible', $hideFilter, 10);
+            FWP()->facet->facets = null;
+        }
+    }
 }

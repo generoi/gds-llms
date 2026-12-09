@@ -23,6 +23,7 @@ class WooCommerce
         add_filter('gds/llms/search_filters', [self::class, 'searchFilters'], 10, 2);
         add_filter('gds/llms/search_sorts', [self::class, 'searchSorts'], 10, 2);
         add_filter('gds/llms/search_query_args', [self::class, 'searchQueryArgs'], 10, 3);
+        add_filter('gds/llms/search_post_visible', [self::class, 'searchPostVisible'], 10, 3);
         add_filter('gds/llms/search_result', [self::class, 'searchResult'], 10, 2);
         add_filter('posts_clauses', [self::class, 'applyLookupTableClauses'], 10, 2);
     }
@@ -45,14 +46,22 @@ class WooCommerce
         $items = [];
 
         if ($product->is_type('variable')) {
-            foreach ($product->get_children() as $id) {
+            $childIds = array_map('intval', $product->get_children());
+            if ($childIds !== []) {
+                _prime_post_caches($childIds, false, true);
+            }
+            foreach ($childIds as $id) {
                 $variation = wc_get_product($id);
                 if ($variation instanceof \WC_Product_Variation && $buyable($variation) && ! in_array('', $variation->get_variation_attributes(), true)) {
                     $items[Format::text(wc_get_formatted_variation($variation, true))] = $variation;
                 }
             }
         } elseif ($product->is_type('grouped')) {
-            foreach ($product->get_children() as $id) {
+            $childIds = array_map('intval', $product->get_children());
+            if ($childIds !== []) {
+                _prime_post_caches($childIds, false, true);
+            }
+            foreach ($childIds as $id) {
                 $child = wc_get_product($id);
                 if ($buyable($child) && $child->supports('ajax_add_to_cart')) {
                     $items[Format::text($child->get_name())] = $child;
@@ -351,8 +360,12 @@ class WooCommerce
             $head .= sprintf('<meta property="%s" content="%s">', esc_attr($property), esc_attr((string) $value));
         }
 
-        foreach ($product->get_gallery_image_ids() as $id) {
-            if ($url = wp_get_attachment_image_url((int) $id, 'full')) {
+        $galleryIds = array_map('intval', $product->get_gallery_image_ids());
+        if ($galleryIds !== []) {
+            _prime_post_caches($galleryIds, false, true);
+        }
+        foreach ($galleryIds as $id) {
+            if ($url = wp_get_attachment_image_url($id, 'full')) {
                 $head .= sprintf('<meta name="gds-llms:image" content="%s">', esc_url($url));
             }
         }
@@ -430,7 +443,7 @@ class WooCommerce
                 $sku = trim((string) $value);
 
                 if (self::isActive()) {
-                    $exactId = wc_get_product_id_by_sku($sku);
+                    $exactId = self::resolveProductId((int) wc_get_product_id_by_sku($sku));
                     if ($exactId > 0) {
                         return self::intersectPostIn($args, [$exactId]);
                     }
@@ -438,6 +451,25 @@ class WooCommerce
 
                 if (self::canUseLookupTable($args)) {
                     return self::addLookupConstraint($args, 'sku', $sku);
+                }
+
+                // Resolve variation SKUs to their parent product when lookup table is unavailable.
+                $variationIds = get_posts([
+                    'post_type' => 'product_variation',
+                    'post_status' => 'publish',
+                    'fields' => 'ids',
+                    'posts_per_page' => 20,
+                    'no_found_rows' => true,
+                    'meta_query' => [
+                        ['key' => '_sku', 'value' => $sku, 'compare' => '='],
+                    ],
+                ]);
+                $parentIds = array_values(array_unique(array_filter(array_map(
+                    static fn (int $id): int => self::resolveProductId($id),
+                    array_map('intval', $variationIds),
+                ))));
+                if ($parentIds !== []) {
+                    return self::intersectPostIn($args, $parentIds);
                 }
 
                 // Exact match on wp_postmeta avoids unindexed leading-wildcard LIKE '%...%' scans.
@@ -511,11 +543,17 @@ class WooCommerce
                     }
 
                     $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
-                    $metaQuery[] = [
-                        'key' => '_stock_status',
-                        'value' => $value ? 'instock' : 'outofstock',
-                        'compare' => '=',
-                    ];
+                    $metaQuery[] = $value
+                        ? [
+                            'key' => '_stock_status',
+                            'value' => ['instock', 'onbackorder'],
+                            'compare' => 'IN',
+                        ]
+                        : [
+                            'key' => '_stock_status',
+                            'value' => 'outofstock',
+                            'compare' => '=',
+                        ];
                     $args['meta_query'] = $metaQuery;
 
                     return $args;
@@ -530,6 +568,24 @@ class WooCommerce
                 apply: static function (array $args, bool $value): array {
                     if (self::canUseLookupTable($args)) {
                         return self::addLookupConstraint($args, 'on_sale', $value);
+                    }
+
+                    if (self::isActive() && function_exists('wc_get_product_ids_on_sale')) {
+                        $saleIds = array_values(array_unique(array_filter(array_map(
+                            static fn (int $id): int => self::resolveProductId($id),
+                            array_map('intval', wc_get_product_ids_on_sale()),
+                        ))));
+
+                        if ($value) {
+                            return self::intersectPostIn($args, $saleIds);
+                        }
+
+                        if ($saleIds !== []) {
+                            $existing = isset($args['post__not_in']) && is_array($args['post__not_in']) ? array_map('intval', $args['post__not_in']) : [];
+                            $args['post__not_in'] = array_values(array_unique([...$existing, ...$saleIds]));
+                        }
+
+                        return $args;
                     }
 
                     $metaQuery = isset($args['meta_query']) && is_array($args['meta_query']) ? $args['meta_query'] : [];
@@ -647,14 +703,75 @@ class WooCommerce
      */
     public static function searchQueryArgs(array $args, Request $request, Provider $provider): array
     {
-        if (! $provider instanceof WordPressProvider) {
-            return $args;
+        if ($provider instanceof WordPressProvider) {
+            $args = self::applyProductSort($args, $request);
         }
 
-        $args = self::applyProductSort($args, $request);
-        $args = self::applyCatalogVisibility($args, $request);
+        return self::applyCatalogVisibility($args, $request);
+    }
 
-        return $args;
+    /**
+     * Defense-in-depth visibility check for products returned by any provider
+     * (including FacetWP named templates or custom providers).
+     */
+    public static function searchPostVisible(bool $visible, WP_Post $post, ?Request $request = null): bool
+    {
+        if (! $visible || $post->post_type !== 'product' || ! taxonomy_exists('product_visibility')) {
+            return $visible;
+        }
+
+        $terms = get_the_terms($post, 'product_visibility');
+        if (! is_array($terms) || $terms === []) {
+            return true;
+        }
+
+        $names = array_map(static fn (\WP_Term $term): string => $term->name, $terms);
+
+        if ($request !== null) {
+            $hiddenTerm = $request->query !== '' ? 'exclude-from-search' : 'exclude-from-catalog';
+            if (in_array($hiddenTerm, $names, true)) {
+                return false;
+            }
+
+            if (
+                get_option('woocommerce_hide_out_of_stock_items') === 'yes'
+                && $request->filter('in_stock') !== false
+                && in_array('outofstock', $names, true)
+            ) {
+                return false;
+            }
+
+            return true;
+        }
+
+        if (in_array('exclude-from-search', $names, true) && in_array('exclude-from-catalog', $names, true)) {
+            return false;
+        }
+
+        if (get_option('woocommerce_hide_out_of_stock_items') === 'yes' && in_array('outofstock', $names, true)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Resolve a `product_variation` ID to its parent `product` ID, or pass
+     * non-variation product IDs through unchanged.
+     */
+    public static function resolveProductId(int $id): int
+    {
+        if ($id <= 0) {
+            return 0;
+        }
+
+        if (get_post_type($id) === 'product_variation') {
+            $parentId = (int) wp_get_post_parent_id($id);
+
+            return $parentId > 0 ? $parentId : 0;
+        }
+
+        return $id;
     }
 
     /**
@@ -717,6 +834,9 @@ class WooCommerce
         }
 
         $args = self::restrictToProducts($args);
+        if (! in_array('product', (array) ($args['post_type'] ?? []), true)) {
+            return $args;
+        }
 
         if (self::canUseLookupTable($args)) {
             return self::addLookupConstraint($args, 'sort', $sort);
@@ -761,7 +881,9 @@ class WooCommerce
         }
 
         if (array_key_exists('in_stock', $lookup)) {
-            $clauses['where'] .= $wpdb->prepare(' AND gds_wc_lookup.stock_status = %s', $lookup['in_stock'] ? 'instock' : 'outofstock');
+            $clauses['where'] .= $lookup['in_stock']
+                ? $wpdb->prepare(' AND gds_wc_lookup.stock_status IN (%s, %s)', 'instock', 'onbackorder')
+                : $wpdb->prepare(' AND gds_wc_lookup.stock_status = %s', 'outofstock');
         }
 
         if (array_key_exists('on_sale', $lookup)) {
@@ -845,7 +967,8 @@ class WooCommerce
     protected static function applyCatalogVisibility(array $args, Request $request): array
     {
         $postTypes = (array) ($args['post_type'] ?? []);
-        if (! in_array('product', $postTypes, true) || ! taxonomy_exists('product_visibility')) {
+        $includesProducts = in_array('product', $postTypes, true) || in_array('any', $postTypes, true);
+        if (! $includesProducts || ! taxonomy_exists('product_visibility')) {
             return $args;
         }
 
@@ -867,7 +990,7 @@ class WooCommerce
             }
         }
 
-        $taxQuery[] = count($resolvedIds) === count($excludedNames)
+        $clause = count($resolvedIds) === count($excludedNames)
             ? [
                 'taxonomy' => 'product_visibility',
                 'field' => 'term_taxonomy_id',
@@ -880,7 +1003,17 @@ class WooCommerce
                 'terms' => $excludedNames,
                 'operator' => 'NOT IN',
             ];
-        $args['tax_query'] = $taxQuery;
+
+        if (strtoupper((string) ($taxQuery['relation'] ?? '')) === 'OR') {
+            $args['tax_query'] = [
+                'relation' => 'AND',
+                $clause,
+                $taxQuery,
+            ];
+        } else {
+            $taxQuery[] = $clause;
+            $args['tax_query'] = $taxQuery;
+        }
 
         return $args;
     }

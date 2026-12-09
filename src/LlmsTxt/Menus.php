@@ -5,6 +5,9 @@ namespace GeneroWP\Llms\LlmsTxt;
 use GeneroWP\Llms\Format;
 use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
+use GeneroWP\Llms\Seo\Seo;
+use WP_Post;
+use WP_Term;
 
 /**
  * The site's menus as llms.txt sections.
@@ -120,16 +123,30 @@ class Menus
             $groups = [];
 
             foreach ($children[0] ?? [] as $item) {
-                if (! isset($children[$item->ID])) {
+                $itemId = (int) $item->ID;
+                if (! isset($children[$itemId])) {
                     $loose = array_merge($loose, $this->links($item, $children, $seen, 0));
 
                     continue;
                 }
 
+                $resolved = $this->resolveItem($item, $seen, 0);
+                $visiting = [$itemId => true];
+
+                if ($resolved['suppressed']) {
+                    // A private, draft, or noindex parent must never leak its
+                    // title as a `## Heading`, while still keeping public children.
+                    foreach ($children[$itemId] as $child) {
+                        $loose = array_merge($loose, $this->links($child, $children, $seen, 0, $visiting));
+                    }
+
+                    continue;
+                }
+
                 // The heading's own link, then its children at the section's top level.
-                $links = array_filter([$this->link($item, $seen, 0)]);
-                foreach ($children[$item->ID] as $child) {
-                    $links = array_merge($links, $this->links($child, $children, $seen, 0));
+                $links = $resolved['link'] ? [$resolved['link']] : [];
+                foreach ($children[$itemId] as $child) {
+                    $links = array_merge($links, $this->links($child, $children, $seen, 0, $visiting));
                 }
 
                 $groups[] = ['heading' => Format::text($item->title), 'links' => array_values($links)];
@@ -172,22 +189,35 @@ class Menus
      * An item's own link followed by its descendants', depth first and one level
      * deeper, skipping placeholders and URLs already listed. An item without a
      * link of its own that still has links beneath it stays as a label, so its
-     * children keep their group.
+     * children keep their group, unless the item itself is suppressed
+     * (private, draft, noindex, or non-viewable).
      *
      * @param  array<int, object[]>  $children
      * @param  array<string, bool>  $seen
+     * @param  array<int, bool>  $visiting
      * @return Link[]
      */
-    protected function links(object $item, array $children, array &$seen, int $depth): array
+    protected function links(object $item, array $children, array &$seen, int $depth, array $visiting = []): array
     {
-        $link = $this->link($item, $seen, $depth);
-
-        $descendants = [];
-        foreach ($children[$item->ID] ?? [] as $child) {
-            $descendants = array_merge($descendants, $this->links($child, $children, $seen, $depth + 1));
+        $itemId = (int) $item->ID;
+        if ($itemId > 0) {
+            if (isset($visiting[$itemId])) {
+                return [];
+            }
+            $visiting[$itemId] = true;
         }
 
-        if (! $link && $descendants && ($title = Format::text($item->title)) !== '') {
+        $resolved = $this->resolveItem($item, $seen, $depth);
+        $link = $resolved['link'];
+        $suppressed = $resolved['suppressed'];
+
+        $childDepth = $suppressed ? $depth : $depth + 1;
+        $descendants = [];
+        foreach ($children[$itemId] ?? [] as $child) {
+            $descendants = array_merge($descendants, $this->links($child, $children, $seen, $childDepth, $visiting));
+        }
+
+        if (! $link && ! $suppressed && $descendants && ($title = Format::text($item->title)) !== '') {
             $link = ['title' => $title, 'url' => '', 'description' => '', 'depth' => $depth];
         }
 
@@ -195,13 +225,14 @@ class Menus
     }
 
     /**
-     * The item's own link, or null for a placeholder, a page that is not
-     * public or is set to noindex, or a URL already listed.
+     * Resolve a menu item to its link and whether the target itself is suppressed
+     * (unpublished/private/noindex/non-viewable), distinguishing suppressed
+     * targets from intentional `#` placeholders and already-seen URLs.
      *
      * @param  array<string, bool>  $seen
-     * @return Link|null
+     * @return array{link: Link|null, suppressed: bool}
      */
-    protected function link(object $item, array &$seen, int $depth): ?array
+    protected function resolveItem(object $item, array &$seen, int $depth): array
     {
         $url = $this->absoluteUrl((string) $item->url);
         $key = untrailingslashit($url);
@@ -211,31 +242,52 @@ class Menus
             $this->posts[] = $postId;
         }
 
-        // WordPress only drops a menu item whose page is trashed. A draft,
-        // private or scheduled one stays in the menu, and its excerpt would end
-        // up in a document cached for every visitor.
-        $public = ! $postId || is_post_publicly_viewable($postId);
+        $post = null;
+        $seoDescription = '';
 
-        $object = match ($item->type) {
-            'post_type' => get_post($postId),
-            'taxonomy' => get_term((int) $item->object_id),
-            default => null,
-        };
+        if ($item->type === 'post_type') {
+            $post = $postId ? get_post($postId) : null;
+            if (! $post instanceof WP_Post || ! is_post_publicly_viewable($post)) {
+                return ['link' => null, 'suppressed' => true];
+            }
 
-        if ($url === '' || ! $public || Markdown::isNoindex($object) || isset($seen[$key])) {
-            return null;
+            // Single SEO lookup covers both noindex and description.
+            $seoDescription = Seo::description($postId);
+            if ($seoDescription === null) {
+                return ['link' => null, 'suppressed' => true];
+            }
+        } elseif ($item->type === 'taxonomy') {
+            $taxonomy = is_string($item->object ?? null) ? $item->object : '';
+            $term = get_term((int) $item->object_id, $taxonomy);
+            if (! $term instanceof WP_Term || ! is_taxonomy_viewable($term->taxonomy) || Markdown::isNoindex($term)) {
+                return ['link' => null, 'suppressed' => true];
+            }
+        } elseif ($item->type === 'post_type_archive') {
+            $postType = is_string($item->object ?? null) ? $item->object : '';
+            if ($postType === '' || ! is_post_type_viewable($postType)) {
+                return ['link' => null, 'suppressed' => true];
+            }
+        }
+
+        if ($url === '' || isset($seen[$key])) {
+            return ['link' => null, 'suppressed' => false];
         }
 
         $seen[$key] = true;
         $title = Format::text($item->title);
 
         return [
-            // A label of only symbols (an `@` icon for an email link) reads as nothing.
-            'title' => preg_match('/[\p{L}\p{N}]/u', $title) ? $title : Format::replace('#^(mailto:|tel:|https?://)#', '', $url),
-            'url' => $url,
-            // A password-protected page's excerpt is WordPress' "There is no excerpt" notice.
-            'description' => $postId && ! post_password_required($postId) ? Document::description($postId) : '',
-            'depth' => $depth,
+            'link' => [
+                // A label of only symbols (an `@` icon for an email link) reads as nothing.
+                'title' => preg_match('/[\p{L}\p{N}]/u', $title) ? $title : Format::replace('#^(mailto:|tel:|https?://)#', '', $url),
+                'url' => $url,
+                // Check post_password directly rather than cookie-dependent post_password_required().
+                'description' => $post instanceof WP_Post && $post->post_password === ''
+                    ? Document::descriptionFromSeo($post, $seoDescription)
+                    : '',
+                'depth' => $depth,
+            ],
+            'suppressed' => false,
         ];
     }
 
