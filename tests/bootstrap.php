@@ -123,7 +123,18 @@ if ($realPlugin === 'yoast' && function_exists('YoastSEO')) {
     }
 }
 
-if ($realPlugin === 'polylang' && function_exists('PLL') && PLL() && isset(PLL()->model)) {
+/**
+ * Seed English, Finnish and Swedish into Polylang.
+ *
+ * Called at bootstrap and again in PolylangPluginTest::set_up() because
+ * wp-phpunit 7.2+ resets terms in set_up_before_class().
+ */
+function gds_llms_seed_polylang_languages(): void
+{
+    if (! function_exists('PLL') || ! PLL() || ! isset(PLL()->model)) {
+        return;
+    }
+
     $model = PLL()->model;
 
     $languagesFile = null;
@@ -152,6 +163,10 @@ if ($realPlugin === 'polylang' && function_exists('PLL') && PLL() && isset(PLL()
 
     $model->update_default_lang('en');
     $model->clean_languages_cache();
+}
+
+if ($realPlugin === 'polylang') {
+    gds_llms_seed_polylang_languages();
 }
 
 if ($realPlugin === 'relevanssi' && function_exists('relevanssi_create_database_tables')) {
