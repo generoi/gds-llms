@@ -26,6 +26,7 @@ class PolylangPluginTest extends PluginTestCase
         }
 
         $this->set_permalink_structure('/%postname%/');
+        gds_llms_seed_polylang_languages();
     }
 
     public function test_real_polylang_languages_search_and_canonical_redirect(): void
