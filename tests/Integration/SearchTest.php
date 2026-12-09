@@ -1006,4 +1006,112 @@ class SearchTest extends WP_UnitTestCase
             unregister_taxonomy('allergen');
         }
     }
+
+    public function test_search_handled_action_fires_for_results_zero_results_and_400(): void
+    {
+        $postId = self::factory()->post->create([
+            'post_type' => 'post',
+            'post_title' => 'Industrial Heat Pump',
+            'post_content' => 'High efficiency Nordic heat pump.',
+        ]);
+
+        $events = [];
+        $listener = static function (array $result, Provider $provider, array $params) use (&$events): void {
+            $events[] = [
+                'status' => $result['status'],
+                'query' => $result['request']?->query,
+                'total' => $result['total'],
+                'result_count' => $result['result_count'],
+                'cached' => $result['cached'],
+                'provider' => $provider::class,
+                'params' => $params,
+            ];
+        };
+        add_action('gds/llms/search_handled', $listener, 10, 3);
+
+        try {
+            $search = new Search;
+
+            $hit = $search->handle(['q' => 'Heat Pump']);
+            $this->assertSame(200, $hit['status']);
+            $this->assertSame([$postId], $hit['post_ids']);
+            $this->assertSame(1, $hit['total']);
+            $this->assertSame(1, $hit['result_count']);
+
+            $zero = $search->handle(['q' => 'nonexistent-xyzzy-term']);
+            $this->assertSame(200, $zero['status']);
+            $this->assertSame(0, $zero['total']);
+            $this->assertSame(0, $zero['result_count']);
+
+            $bad = $search->handle(['page' => 'nope']);
+            $this->assertSame(400, $bad['status']);
+            $this->assertNull($bad['total']);
+            $this->assertSame(0, $bad['result_count']);
+
+            $empty = $search->handle([]);
+            $this->assertSame(400, $empty['status']);
+
+            $this->assertCount(4, $events);
+            $this->assertSame([
+                'status' => 200,
+                'query' => 'Heat Pump',
+                'total' => 1,
+                'result_count' => 1,
+                'cached' => false,
+                'provider' => WordPressProvider::class,
+                'params' => ['q' => 'Heat Pump'],
+            ], $events[0]);
+            $this->assertSame(0, $events[1]['total']);
+            $this->assertSame(0, $events[1]['result_count']);
+            $this->assertSame('nonexistent-xyzzy-term', $events[1]['query']);
+            $this->assertSame(400, $events[2]['status']);
+            $this->assertNull($events[2]['query']);
+            $this->assertNull($events[2]['total']);
+            $this->assertSame(['page' => 'nope'], $events[2]['params']);
+            $this->assertSame(400, $events[3]['status']);
+        } finally {
+            remove_action('gds/llms/search_handled', $listener, 10);
+        }
+    }
+
+    public function test_search_handled_action_preserves_counts_on_object_cache_hit(): void
+    {
+        $wasExternal = wp_using_ext_object_cache(true);
+        $events = [];
+        $listener = static function (array $result) use (&$events): void {
+            $events[] = [
+                'cached' => $result['cached'],
+                'total' => $result['total'],
+                'result_count' => $result['result_count'],
+                'query' => $result['request']?->query,
+            ];
+        };
+        add_action('gds/llms/search_handled', $listener, 10, 1);
+
+        try {
+            self::factory()->post->create([
+                'post_type' => 'post',
+                'post_title' => 'Cached Valve Spec',
+            ]);
+
+            $search = new Search;
+            $first = $search->handle(['q' => 'Cached Valve']);
+            $second = $search->handle(['q' => 'Cached Valve']);
+
+            $this->assertFalse($first['cached']);
+            $this->assertTrue($second['cached']);
+            $this->assertSame(1, $second['total']);
+            $this->assertSame(1, $second['result_count']);
+            $this->assertCount(2, $events);
+            $this->assertSame([
+                'cached' => true,
+                'total' => 1,
+                'result_count' => 1,
+                'query' => 'Cached Valve',
+            ], $events[1]);
+        } finally {
+            remove_action('gds/llms/search_handled', $listener, 10);
+            wp_using_ext_object_cache($wasExternal);
+        }
+    }
 }

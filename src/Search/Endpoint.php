@@ -449,11 +449,37 @@ class Endpoint
      * Execute a full request/response cycle from raw query/body parameters.
      *
      * @param  array<string, mixed>  $params
-     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, cached: bool}
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, total: ?int, result_count: int, cached: bool}
      */
     public function handle(array $params = [], ?Provider $provider = null): array
     {
         $provider ??= self::provider();
+        $result = $this->execute($params, $provider);
+
+        /**
+         * Fires after /.well-known/search handles a request (200 or 400, cached or fresh).
+         *
+         * Allows sites or analytics plugins to observe the validated query, filters,
+         * result count, HTTP status and cache state without coupling into gds-llms.
+         * On a 400, `$result['request']` and `$result['total']` are null. On a 200
+         * served from external object cache (`$result['cached'] === true`),
+         * `$result['response']` is null while `total` and `result_count` remain set.
+         *
+         * @param  array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, total: ?int, result_count: int, cached: bool}  $result
+         * @param  Provider  $provider
+         * @param  array<string, mixed>  $params  Raw request parameters.
+         */
+        do_action('gds/llms/search_handled', $result, $provider, $params);
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $params
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, total: ?int, result_count: int, cached: bool}
+     */
+    protected function execute(array $params, Provider $provider): array
+    {
         $headers = $this->baseHeaders();
 
         try {
@@ -470,6 +496,8 @@ class Endpoint
                 'cache_tags' => [],
                 'response' => null,
                 'request' => null,
+                'total' => null,
+                'result_count' => 0,
                 'cached' => false,
             ];
         }
@@ -486,6 +514,8 @@ class Endpoint
                 'cache_tags' => [],
                 'response' => null,
                 'request' => null,
+                'total' => null,
+                'result_count' => 0,
                 'cached' => false,
             ];
         }
@@ -496,15 +526,19 @@ class Endpoint
         if ($cacheKey !== '') {
             $hit = wp_cache_get($cacheKey, self::CACHE_GROUP);
             if (is_array($hit) && isset($hit['body']) && is_string($hit['body'])) {
+                $cachedPostIds = is_array($hit['post_ids'] ?? null) ? $hit['post_ids'] : [];
+
                 return [
                     'status' => 200,
                     'headers' => $this->withTokenHeader($headers, $hit['body']),
                     'body' => $hit['body'],
                     'posts' => [],
-                    'post_ids' => is_array($hit['post_ids'] ?? null) ? $hit['post_ids'] : [],
+                    'post_ids' => $cachedPostIds,
                     'cache_tags' => is_array($hit['cache_tags'] ?? null) ? $hit['cache_tags'] : [],
                     'response' => null,
                     'request' => $request,
+                    'total' => isset($hit['total']) && is_int($hit['total']) ? $hit['total'] : null,
+                    'result_count' => isset($hit['result_count']) && is_int($hit['result_count']) ? $hit['result_count'] : count($cachedPostIds),
                     'cached' => true,
                 ];
             }
@@ -536,12 +570,15 @@ class Endpoint
 
         $body = $this->render($request, $searchResponse, $provider);
         $postIds = $searchResponse->postIds();
+        $resultCount = count($searchResponse->results);
 
         if ($cacheKey !== '') {
             wp_cache_set($cacheKey, [
                 'body' => $body,
                 'post_ids' => $postIds,
                 'cache_tags' => $searchResponse->cacheTags,
+                'total' => $searchResponse->total,
+                'result_count' => $resultCount,
             ], self::CACHE_GROUP, $cacheTtl);
         }
 
@@ -554,6 +591,8 @@ class Endpoint
             'cache_tags' => $searchResponse->cacheTags,
             'response' => $searchResponse,
             'request' => $request,
+            'total' => $searchResponse->total,
+            'result_count' => $resultCount,
             'cached' => false,
         ];
     }
@@ -562,7 +601,7 @@ class Endpoint
      * Convenience wrapper for programmatic and test calls.
      *
      * @param  array<string, mixed>  $filters
-     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, cached: bool}
+     * @return array{status: int, headers: array<string, string>, body: string, posts: WP_Post[], post_ids: int[], cache_tags: array<mixed>, response: ?Response, request: ?Request, total: ?int, result_count: int, cached: bool}
      */
     public function response(
         string $query = '',

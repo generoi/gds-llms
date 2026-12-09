@@ -88,6 +88,12 @@ Web servers that deny dot-paths need `/.well-known/` let through to WordPress; W
 | `gds/llms/search_object_cache_ttl` | 300 | External object-cache (Redis/Memcached) TTL in seconds for anonymous search responses; return `0` to disable. Never writes to `wp_options`. |
 | `gds/llms/search_cache_control` | `public, max-age=0, s-maxage=300` | `Cache-Control` for search results, never sent to logged-in users. Short because a cache purging by URL can only let them expire. Return `''` to send none. |
 
+## Actions
+
+| Action | Arguments | Purpose |
+|---|---|---|
+| `gds/llms/search_handled` | `$result`, `$provider`, `$params` | Fires after `/.well-known/search` handles a request (200 or 400, fresh or object-cached). `$result` includes `status`, `request` (validated `q`, filters, `sort`, `page`), `total`, `result_count` and `cached` for telemetry or logging without coupling into `gds-llms`. |
+
 ```php
 // What the business does, which nothing on the site states in one sentence.
 add_filter('gds/llms_txt/document', function (array $document) {
