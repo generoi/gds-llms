@@ -9,8 +9,10 @@ use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\LlmsTxt\Document;
 use GeneroWP\Llms\Post;
 use WP_Post;
+use WP_Post_Type;
 use WP_Query;
 use WP_Term;
+use WP_User;
 
 /**
  * A listing -- the blog, a category or tag, a post type archive, a shop, a
@@ -34,7 +36,23 @@ class ArchiveSource implements Source
 
     public function cacheTags(): array
     {
-        return [CoreTags::query($this->query), CoreTags::queriedObject()];
+        $tags = [CoreTags::query($this->query)];
+        $object = get_queried_object();
+
+        if ($object instanceof WP_Post || $object instanceof WP_Term || $object instanceof WP_Post_Type) {
+            $tags[] = CoreTags::queriedObject($object);
+            if ($object instanceof WP_Term) {
+                $tags[] = CoreTags::taxonomy($object->taxonomy);
+            }
+        } elseif ($object instanceof WP_User) {
+            $tags[] = CoreTags::users($object);
+        }
+
+        if (is_home() || is_date() || $object instanceof WP_User) {
+            $tags[] = CoreTags::archive($this->query->get('post_type') ?: 'post');
+        }
+
+        return $tags;
     }
 
     public function html(): string
