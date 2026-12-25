@@ -78,6 +78,12 @@ msgstr ""
 msgid "AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
 msgstr ""
 
+#. translators: %s: the store's Universal Commerce Protocol profile URL
+#: src/Integrations/WooCommerce.php:185
+#, php-format
+msgid "AI assistants can search products, build a guest cart, and create checkout sessions through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
+msgstr ""
+
 #. translators: 1: number of products, 2: list of category links
 #: src/LlmsTxt/Catalogue.php:121
 #, php-format

@@ -292,7 +292,11 @@ class WooCommerce
             $min = (string) $product->get_variation_price('min', true);
             $max = (string) $product->get_variation_price('max', true);
 
-            return Format::text($min === $max ? wc_price((float) $min) : wc_format_price_range($min, $max));
+            // Not wc_format_price_range(), which adds "Price range: … through
+            // …" for screen readers, and the text would say it twice.
+            return Format::text($min === $max
+                ? wc_price((float) $min)
+                : wc_price((float) $min).' – '.wc_price((float) $max));
         }
 
         return Format::text(wc_price(wc_get_price_to_display($product)));

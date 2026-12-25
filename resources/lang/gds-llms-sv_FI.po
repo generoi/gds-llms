@@ -74,6 +74,12 @@ msgstr "Länkarna som lägger produkten i varukorgen finns i fältet `add_to_car
 msgid "AI assistants can search products and build a guest cart through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
 msgstr "AI-assistenter kan söka efter produkter och skapa en gästvarukorg via [Universal Commerce Protocol-profilen](%s); kunden slutför beställningen i den här webbutiken."
 
+#. translators: %s: the store's Universal Commerce Protocol profile URL
+#: src/Integrations/WooCommerce.php:185
+#, php-format
+msgid "AI assistants can search products, build a guest cart, and create checkout sessions through the [Universal Commerce Protocol profile](%s); the shopper completes checkout on this store."
+msgstr "AI-assistenter kan söka efter produkter, skapa en gästvarukorg och starta kassasessioner via [Universal Commerce Protocol-profilen](%s); kunden slutför beställningen i den här webbutiken."
+
 #. translators: 1: number of products, 2: list of category links
 #: src/LlmsTxt/Catalogue.php:121
 #, php-format
