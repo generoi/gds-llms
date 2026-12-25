@@ -81,6 +81,40 @@ class WooCommercePluginTest extends PluginTestCase
         $this->assertSame([$expensiveId], wp_list_pluck($bySku['posts'], 'ID'));
     }
 
+    public function test_a_variable_products_price_range_reads_once(): void
+    {
+        $cart = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Cart', 'post_status' => 'publish']);
+        $checkout = self::factory()->post->create(['post_type' => 'page', 'post_title' => 'Checkout', 'post_status' => 'publish']);
+        update_option('woocommerce_cart_page_id', $cart);
+        update_option('woocommerce_checkout_page_id', $checkout);
+
+        $attr = new \WC_Product_Attribute;
+        $attr->set_name('Size');
+        $attr->set_options(['S', 'L']);
+        $attr->set_variation(true);
+        $product = new \WC_Product_Variable;
+        $product->set_name('Hatch');
+        $product->set_status('publish');
+        $product->set_attributes([$attr]);
+        $id = $product->save();
+        foreach (['S' => '10', 'L' => '20'] as $size => $price) {
+            $variation = new \WC_Product_Variation;
+            $variation->set_parent_id($id);
+            $variation->set_status('publish');
+            $variation->set_attributes(['size' => $size]);
+            $variation->set_regular_price($price);
+            $variation->save();
+        }
+        \WC_Product_Variable::sync($id);
+
+        $post = get_post($id);
+        $this->assertInstanceOf(\WP_Post::class, $post);
+        $price = WooCommerce::priceText($post);
+        $this->assertStringContainsString('10', $price);
+        $this->assertStringContainsString('20', $price);
+        $this->assertSame(1, substr_count($price, '20'), $price);
+    }
+
     public function test_real_woocommerce_product_category_archive_comes_whole_with_associative_orderby(): void
     {
         $term = self::factory()->term->create(['taxonomy' => 'product_cat', 'name' => 'Roof Fans']);
