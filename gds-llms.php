@@ -8,6 +8,8 @@ Version:      0.4.2
 Author:       Genero
 Author URI:   https://genero.fi/
 License:      MIT
+Tested up to: 7.2
+WC tested up to: 11.4
 */
 
 use GeneroWP\Llms\Plugin;
