@@ -202,6 +202,9 @@ composer lint
 composer stan
 ```
 
+A site can run the same tests against the versions of WordPress and the plugins
+that it has installed, see `tests/bootstrap-site.php`.
+
 ## Releasing
 
 ```bash

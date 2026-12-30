@@ -8,6 +8,8 @@
     <testsuites>
         <testsuite name="integration">
             <directory suffix="Test.php">tests/Integration</directory>
+            <!-- Against fakes of other plugins, so not run in a site by bootstrap-site.php. -->
+            <directory suffix="Test.php">tests/Isolated</directory>
         </testsuite>
         <testsuite name="plugins">
             <directory suffix="Test.php">tests/Plugins</directory>

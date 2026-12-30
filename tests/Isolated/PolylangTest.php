@@ -1,6 +1,6 @@
 <?php
 
-namespace GeneroWP\Llms\Tests\Integration;
+namespace GeneroWP\Llms\Tests\Isolated;
 
 use GeneroWP\Llms\Languages\Languages;
 use GeneroWP\Llms\Languages\PolylangProvider;
