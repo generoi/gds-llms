@@ -2,6 +2,7 @@
 
 namespace GeneroWP\Llms\Tests\Integration;
 
+use Genero\Sage\CacheTags\Tags\CoreTags;
 use GeneroWP\Llms\Markdown\ArchiveSource;
 use GeneroWP\Llms\Markdown\Endpoint as Markdown;
 use WP_UnitTestCase;
@@ -12,7 +13,10 @@ class ArchiveCacheTagsTest extends WP_UnitTestCase
     {
         parent::set_up_before_class();
 
-        require_once dirname(__DIR__).'/stubs/sage-cachetags.php';
+        // The real one, in a site that has it.
+        if (! class_exists(CoreTags::class)) {
+            require_once dirname(__DIR__).'/stubs/sage-cachetags.php';
+        }
     }
 
     /**
@@ -23,8 +27,8 @@ class ArchiveCacheTagsTest extends WP_UnitTestCase
     {
         $flat = [];
         array_walk_recursive($tags, static function ($tag) use (&$flat): void {
-            if (is_string($tag)) {
-                $flat[] = $tag;
+            if (is_string($tag) || $tag instanceof \Stringable) {
+                $flat[] = (string) $tag;
             }
         });
 

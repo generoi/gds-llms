@@ -10,7 +10,9 @@
  * gds-llms boots, so integration tests exercise real plugin internals rather
  * than stubs.
  */
-$autoload = dirname(__DIR__).'/vendor/autoload.php';
+// bootstrap-site.php points this to a site's own.
+$vendor ??= dirname(__DIR__).'/vendor';
+$autoload = $vendor.'/autoload.php';
 
 if (! file_exists($autoload)) {
     exit("Run `composer install` first.\n");
@@ -18,7 +20,7 @@ if (! file_exists($autoload)) {
 
 require_once $autoload;
 
-$wpPhpunit = getenv('WP_PHPUNIT__DIR') ?: dirname(__DIR__).'/vendor/wp-phpunit/wp-phpunit';
+$wpPhpunit = getenv('WP_PHPUNIT__DIR') ?: $vendor.'/wp-phpunit/wp-phpunit';
 
 require_once $wpPhpunit.'/includes/functions.php';
 

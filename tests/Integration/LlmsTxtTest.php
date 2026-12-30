@@ -842,6 +842,10 @@ class LlmsTxtTest extends WP_UnitTestCase
      */
     public function test_kinsta_is_not_purged_in_local_development(): void
     {
+        if (wp_get_environment_type() !== 'local') {
+            $this->markTestSkipped('Not a local environment, as wp-env is.');
+        }
+
         global $kinsta_muplugin;
 
         $purge = new class
@@ -868,7 +872,6 @@ class LlmsTxtTest extends WP_UnitTestCase
         (new LlmsTxt)->flushCache();
         $kinsta_muplugin = null;
 
-        $this->assertSame('local', wp_get_environment_type());
         $this->assertSame([], $purge->requests);
     }
 
