@@ -53,8 +53,10 @@ if (getenv('GDS_LLMS_REAL_PLUGIN') === false) {
 (require $vendor.'/autoload.php')->addPsr4('GeneroWP\\Llms\\Tests\\', __DIR__);
 require_once $vendor.'/wp-phpunit/wp-phpunit/includes/functions.php';
 
-// Only this plugin and what it needs: not the site's mu-plugins, nor its theme.
+// Only this plugin and what it needs: not the site's mu-plugins, page-cache
+// drop-in (e.g. WP Super Cache defining DONOTCACHEPAGE), nor its theme.
 define('WPMU_PLUGIN_DIR', __DIR__.'/no-mu-plugins');
+tests_add_filter('enable_loading_advanced_cache_dropin', fn () => false);
 tests_add_filter('pre_option_template', fn () => 'none');
 tests_add_filter('pre_option_stylesheet', fn () => 'none');
 
